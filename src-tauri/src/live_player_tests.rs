@@ -59,6 +59,8 @@ async fn live_player() {
     if var("STATUSIFY_PAUSE") == "1" {
         out.send(json!({"type": "player", "action": "pause"}));
         until("paused", 8, || !engine.snapshot().is_playing).await;
+        // Riff takes a second command within 350 ms for a double press.
+        tokio::time::sleep(Duration::from_secs(1)).await;
         out.send(json!({"type": "player", "action": "play"}));
         until("playing again", 8, || engine.snapshot().is_playing).await;
         println!("pause and play work");

@@ -196,11 +196,29 @@
 /* Status text: layout buttons, and the two lines as Discord will show them. */
 .set-btnrow.wrap { flex-wrap: wrap; gap: 6px; }
 .set-btnrow.wrap .set-btn.on { border-color: var(--accent); color: var(--fg); box-shadow: inset 0 0 0 1px var(--accent); }
-.set-status-preview { display: grid; gap: 2px; padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--fg) 5%, transparent);
-  font-size: 12.5px; line-height: 1.35; min-width: 0; }
-.set-status-preview .label { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--dim); margin-bottom: 2px; }
-.set-status-preview b, .set-status-preview span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.set-status-preview b { font-weight: 600; }
+/* The Discord profile card, in Discord's own colours whatever the theme. */
+.set-dc { max-width: 380px; margin: 10px auto 2px; padding: 12px; border-radius: 10px; background: #2b2d31; color: #dbdee1; display: grid; gap: 10px;
+  font: 13px/1.3 "gg sans", "Noto Sans", "Segoe UI", sans-serif; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); }
+.set-dc .head { font-size: 12px; font-weight: 600; }
+.set-dc .body { display: flex; gap: 10px; min-width: 0; }
+.set-dc .art { width: 72px; height: 72px; flex: none; border-radius: 6px; background: linear-gradient(135deg, var(--accent), #1e1f22) center / cover; }
+.set-dc .text { min-width: 0; flex: 1; display: grid; gap: 1px; align-content: center; }
+.set-dc .text > b { font-size: 14px; font-weight: 600; color: #f2f3f5; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.set-dc .text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-dc .bar { height: 3px; border-radius: 2px; background: #4e5058; margin-top: 7px; }
+.set-dc .bar i { display: block; height: 100%; width: 38%; border-radius: 2px; background: #f2f3f5; }
+.set-dc .btns { display: flex; gap: 8px; }
+.set-dc .btns span { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 6px; background: #4e5058; color: #fff; font-weight: 500; text-align: center;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-fonts { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 8px; }
+.set-font { all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 3px; padding: 10px 12px; border-radius: 8px; min-width: 0;
+  background: var(--card-hi); box-shadow: inset 0 0 0 1px var(--hair); transition: background 0.15s, box-shadow 0.15s; }
+.set-font:hover { background: color-mix(in srgb, var(--fg) 13%, transparent); }
+.set-font.on { box-shadow: inset 0 0 0 2px var(--accent); }
+.set-font:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.set-font .sample { font-size: 15px; white-space: nowrap; overflow: hidden; }
+.set-font .name { font-size: 11.5px; color: var(--dim); }
+.set-font.on .name { color: var(--accent); }
 /* Global hotkeys on Wayland: the commands to bind instead. */
 .set-keys-note { display: grid; gap: 6px; font-size: 12px; color: var(--dim); line-height: 1.4; user-select: text; }
 .set-keys-note p { margin: 0; }

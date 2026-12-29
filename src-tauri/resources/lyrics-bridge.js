@@ -15,7 +15,7 @@
     // the reconnect after a dropped socket backs off from 250 ms instead of
     // waiting a flat 3 s. 2.4: lyrics come from Spotify only; Statusify itself
     // asks LRCLIB when there are none.
-    const BRIDGE_VERSION = "2.4.0";
+    const BRIDGE_VERSION = "2.5.0";
 
     let ws             = null;
     let reconnectTimer = null;
@@ -247,6 +247,20 @@
         }
     }
 
+    // Every artist of the song as "A, B"; "" when there is only one. The main
+    // artist travels separately: the lyrics search and the stats go by it.
+    function allArtists(item) {
+        let names = (Array.isArray(item.artists) ? item.artists : []).map(a => a?.name).filter(Boolean);
+        if (names.length < 2) {
+            // Some Spotify versions list them only here: artist_name, artist_name:1, ...
+            const md = item.metadata || {};
+            const more = [md.artist_name];
+            for (let i = 1; md[`artist_name:${i}`]; i++) more.push(md[`artist_name:${i}`]);
+            names = more.filter(Boolean);
+        }
+        return names.length > 1 ? [...new Set(names)].join(", ") : "";
+    }
+
     function getAlbumArt(item) {
         const uri = item.metadata?.["image_url"]
                  || item.metadata?.["image_xlarge_url"]
@@ -393,6 +407,7 @@
 
         try {
             const artist   = item.metadata?.["artist_name"] || item.artists?.map(a=>a.name).join(", ") || "";
+            const artists  = allArtists(item);
             const title    = item.metadata?.["title"] || item.name || "";
             const albumArt = getAlbumArt(item);
             const durMs    = parseInt(item.metadata?.["duration"] || item.duration_ms || 0);
@@ -404,7 +419,7 @@
             // in the session stats and reset lyrics_mode/synced/plain back to
             // empty. The retry now loops over the lyric fetch alone.
             console.log("[LyricsBridge] Sending track_change:", title, "—", artist);
-            send({ type: "track_change", artist, title, track_uri: trackUri,
+            send({ type: "track_change", artist, artists, title, track_uri: trackUri,
                    album_art: albumArt, duration_ms: durMs,
                    album: item.metadata?.album_title || "" });
             sendQueue(true);

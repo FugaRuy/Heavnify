@@ -19,6 +19,7 @@
 use crate::bridge::Outbox;
 use crate::config::Config;
 use crate::engine::Engine;
+use crate::players::{is_spotify, mode_from, song_id, Mode};
 use futures_util::StreamExt;
 use serde_json::{json, Map, Value};
 use std::sync::Arc;
@@ -48,30 +49,11 @@ const NOT_MUSIC: &[&str] = &[
     "plasma-browser-integration", "playerctld", "kdeconnect",
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    Off,
-    Spotify,
-    Any,
-}
-
-pub fn mode_from(raw: Option<&str>) -> Mode {
-    match raw.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
-        Some("off" | "false" | "0" | "no") => Mode::Off,
-        Some("any" | "all") => Mode::Any,
-        _ => Mode::Spotify,
-    }
-}
-
 /// The part of a bus name that names the player: "spotify", "vlc",
 /// "mpv.instance123" -> "mpv".
 fn player_key(bus_name: &str) -> String {
     let rest = bus_name.strip_prefix(PREFIX).unwrap_or(bus_name);
     rest.split('.').next().unwrap_or(rest).to_ascii_lowercase()
-}
-
-fn is_spotify(key: &str) -> bool {
-    key.starts_with("spotify") || key == "ncspot" || key.starts_with("librespot") || key == "psst" || key == "spotube"
 }
 
 /// May this player be followed in this mode?
@@ -89,7 +71,9 @@ pub fn allowed(bus_name: &str, mode: Mode) -> bool {
 pub struct Player {
     pub uri: String,
     pub track_id: String,
+    /// The main artist, and all of them when there are more ("A, B").
     pub artist: String,
+    pub artists: String,
     pub title: String,
     pub album: String,
     pub art: String,
@@ -114,10 +98,6 @@ fn text(v: Option<&Value>) -> String {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 /// The id Statusify knows the track by. A Spotify client's track becomes the
 /// same `spotify:track:<id>` the bridge reports, so history, cached lyrics,
 /// pinned lyrics and per-song offsets carry over between the two sources.
@@ -134,9 +114,7 @@ pub fn track_uri(player: &str, url: &str, track_id: &str, artist: &str, title: &
             }
         }
     }
-    use sha1::{Digest, Sha1};
-    let digest = Sha1::digest(format!("{}\n{}\n{}", artist.to_lowercase(), title.to_lowercase(), album.to_lowercase()).as_bytes());
-    format!("mpris:{player}:{}", &hex(&digest)[..16])
+    song_id("mpris", player, artist, title, album)
 }
 
 /// A player's properties (GetAll on the Player interface, as JSON) made into
@@ -150,6 +128,8 @@ pub fn read_player(bus_name: &str, props: &Value) -> Option<Player> {
         return None;
     }
     let artist = Some(text(meta.get("xesam:artist"))).filter(|a| !a.is_empty()).unwrap_or_else(|| text(meta.get("xesam:albumArtist")));
+    let names: Vec<&str> = meta.get("xesam:artist").and_then(|a| a.as_array()).into_iter().flatten().filter_map(|a| a.as_str()).map(str::trim).filter(|a| !a.is_empty()).collect();
+    let (main, several) = (names.first().map(|a| a.to_string()), names.len() > 1);
     let album = text(meta.get("xesam:album"));
     let art = Some(text(meta.get("mpris:artUrl"))).filter(|a| a.starts_with("https://") || a.starts_with("http://")).unwrap_or_default();
     let micros = |v: Option<&Value>| v.and_then(|x| x.as_f64()).map(|us| (us / 1000.0).round() as i64).filter(|ms| *ms >= 0);
@@ -159,7 +139,8 @@ pub fn read_player(bus_name: &str, props: &Value) -> Option<Player> {
     Some(Player {
         uri: track_uri(&key, &url, &track_id, &artist, &title, &album),
         track_id,
-        artist,
+        artist: main.unwrap_or_else(|| artist.clone()),
+        artists: if several { artist } else { String::new() },
         title,
         album,
         art,
@@ -340,7 +321,7 @@ impl Source {
         if f.uri != p.uri {
             f.uri = p.uri.clone();
             self.engine.handle(&json!({
-                "type": "track_change", "track_uri": p.uri, "artist": p.artist, "title": p.title,
+                "type": "track_change", "track_uri": p.uri, "artist": p.artist, "artists": p.artists, "title": p.title,
                 "album": p.album, "album_art": p.art, "duration_ms": p.duration_ms,
             }));
             // Nobody is going to send lyrics: ask LRCLIB now rather than after the usual wait.
@@ -528,6 +509,20 @@ mod tests {
         assert_eq!(track_uri("spotify", "", "/com/spotify/track/abc123", "", "", ""), "spotify:track:abc123");
         assert_eq!(track_uri("spotify", "https://open.spotify.com/track/abc123?si=x", "", "", "", ""), "spotify:track:abc123");
         assert_eq!(track_uri("spotify", "https://open.spotify.com/episode/ep9", "", "", "", ""), "spotify:episode:ep9");
+    }
+
+    /// As Spotifast 0.19.0 publishes a song (fastframe-now-playing, mpris.rs).
+    #[test]
+    fn spotifast_is_a_spotify_client_with_every_artist() {
+        let bus = "org.mpris.MediaPlayer2.spotifast";
+        let p = read_player(bus, &json!({"PlaybackStatus": "Playing", "Position": 1_000_000i64, "Metadata": {
+            "mpris:trackid": "/spotifast/Track/t73706f74696679", "xesam:url": "spotify:track:7x8O57b6oXzmbwANbSy2wq", "mpris:length": 118_750_000i64,
+            "xesam:title": "Song", "xesam:artist": ["Main", "Guest"], "xesam:album": "Album", "mpris:artUrl": "https://i.scdn.co/image/ab"}}))
+        .unwrap();
+        assert!(allowed(bus, Mode::Spotify), "followed without changing a setting");
+        assert_eq!(p.uri, "spotify:track:7x8O57b6oXzmbwANbSy2wq");
+        assert_eq!((p.artist.as_str(), p.artists.as_str()), ("Main", "Main, Guest"));
+        assert_eq!((p.position_ms, p.duration_ms), (1000, 118_750));
     }
 
     #[test]

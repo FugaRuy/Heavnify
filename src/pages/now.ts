@@ -121,6 +121,13 @@ type Cur = { baseKey: string; extra: string; subSig: string; kind: "synced" | "p
 const cur: Cur = { baseKey: "", extra: "", subSig: "", kind: "none", specs: [], plan: [], t0s: [], n: 0, geo: "" };
 
 // Connected to a player: through the Spicetify bridge, or (Linux) over MPRIS.
+/** Where the song plays: extras.mpris names the player read without a bridge. */
+const playerName = (s: Snapshot) => {
+  const uri = s.track?.uri ?? "";
+  if (uri.startsWith("ytmusic:")) return "YouTube Music";
+  if (uri.startsWith("riff:")) return "Riff";
+  return String((s.extras?.mpris as { player?: string } | null | undefined)?.player || "Spotify");
+};
 const live = () => !!snap?.bridge_connected || !!snap?.extras?.mpris;
 const nowS = () => performance.now() / 1000;
 
@@ -409,7 +416,7 @@ function renderFooter(s: Snapshot) {
   actBtns.overlay.classList.toggle("on", !!ex("windows")?.overlay);
 
   q(".sp").classList.toggle("on", lv);
-  setText(q(".sp"), s.track?.uri.startsWith("ytmusic:") ? "YouTube Music" : "Spotify");
+  setText(q(".sp"), playerName(s));
   q(".dc").classList.toggle("on", !!s.discord_user);
   q(".dc").title = s.discord_user ? `Connected as ${s.discord_user}` : "Not connected";
   const sleep: string = ex("core")?.sleep_label || "";

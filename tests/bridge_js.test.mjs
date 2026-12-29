@@ -140,6 +140,21 @@ test("a song change is reported when Spotify announces it, not on the next poll"
   assert.equal(b.of("track_change").length, 1);
 });
 
+test("every artist of a song is reported beside the main one", async (t) => {
+  const b = await ready(t);
+  const play = async (n, change) => {
+    b.setTrack(n);
+    change(b.player.data.item);
+    b.fire("songchange");
+    await b.advance(0);
+    const { artist, artists } = b.of("track_change").at(-1);
+    return [artist, artists];
+  };
+  assert.deepEqual(await play(2, () => {}), ["Artist", ""]);
+  assert.deepEqual(await play(3, (i) => (i.artists = [{ name: "Artist" }, { name: "Guest" }])), ["Artist", "Artist, Guest"]);
+  assert.deepEqual(await play(4, (i) => { delete i.artists; Object.assign(i.metadata, { "artist_name:1": "Guest", "artist_name:2": "Other" }); }), ["Artist", "Artist, Guest, Other"]);
+});
+
 test("pause and resume are reported when Spotify announces them", async (t) => {
   const b = await ready(t);
   b.playing = false;

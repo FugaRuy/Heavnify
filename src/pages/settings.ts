@@ -1,6 +1,7 @@
 // Settings page (owner: shell agent). Port of the Python app's Settings page:
 // grouped cards, one control per row, everything saves as you change it.
-import { STATUS_PRESETS, DEFAULT_DETAILS, DEFAULT_STATE, presetOf, previewStatus } from "./settings_status";
+import { STATUS_PRESETS, DEFAULT_DETAILS, DEFAULT_STATE, presetOf, previewCard } from "./settings_status";
+import { FONTS, applyFont } from "./status_font";
 import { call, onSnapshot, player, position, seek, type Snapshot } from "../api";
 import { getPrefs, initTheme, onPrefs, refreshPrefs, setPrefs, type Prefs } from "./settings_theme";
 import { availableText, changelogText, checkFailedMessage, checkMessage, installLabel, shouldAutoShow, updateDescription, type CheckResult, type UpdateInfo } from "./settings_update";
@@ -687,17 +688,86 @@ function build(): HTMLElement {
     });
     presetRow.append(reg(b, (el) => el.classList.toggle("on", presetOf(statusDetails(), statusState())?.id === preset.id)));
   }
-  const statusPreview = reg(h("div", "set-status-preview"), (el) => {
+  // The profile card as friends see it, with every setting below applied.
+  const songNow = () => {
     const t = snap?.track;
-    const line = String(core().line || "").trim();
-    const shown = previewStatus(statusDetails(), statusState(), {
+    const all = P().all_artists === false ? "" : String((t as { artists?: string } | null | undefined)?.artists || "");
+    return {
       title: t?.title || "Song title",
-      artist: t?.artist || "Artist",
+      artist: t ? all || t.artist : P().all_artists === false ? "First artist" : "First artist, Second artist",
       album: t?.album || "Album",
-      lyric: line || "The line being sung",
-    });
-    el.replaceChildren(h("span", "label", "Preview"), h("b", "", shown.details), h("span", "", shown.state));
+      lyric: String(core().line || "").trim() || "The line being sung right now",
+    };
+  };
+  const place = () => {
+    const uri = snap?.track?.uri || "spotify:track:";
+    if (uri.startsWith("spotify:track:")) return "Spotify";
+    if (uri.startsWith("ytmusic:")) return "YouTube Music";
+    return String((snap?.track as { link?: string } | null | undefined)?.link || "").startsWith("https://soundcloud.com/") ? "SoundCloud" : null;
+  };
+  const secondButton = () => {
+    const kind = String(P().second_button || "statusify");
+    if (kind === "statusify") return "Get Statusify";
+    return kind === "custom" && P().button_url ? String(P().button_label || "") || null : null;
+  };
+  const statusPreview = reg(h("div", "set-dc"), (el) => {
+    const uri = snap?.track?.uri || "";
+    const c = previewCard({
+      details: statusDetails(), state: statusState(), font: String(P().status_font || "normal"), fontOn: String(P().status_font_on || "lyrics"),
+      wrap: !!P().wrap_lyrics, album: !!P().show_album,
+      play: P().listen_button && place() ? `Play on ${place()}` : null, second: secondButton(),
+    }, songNow());
+    const key = JSON.stringify([c, snap?.track?.album_art, P().custom_image, uri]);
+    if (el.dataset.key === key) return;
+    el.dataset.key = key;
+    const cover = h("div", "art");
+    const art = String(P().custom_image || snap?.track?.album_art || "");
+    if (/^(https?|data):/.test(art)) cover.style.backgroundImage = `url(${JSON.stringify(art)})`;
+    el.replaceChildren(
+      h("div", "head", `Listening to ${place() === "Spotify" || !place() ? "Music" : place()}`),
+      h("div", "body", cover, h("div", "text", h("b", "", c.details), h("span", "", c.state), c.third ? h("span", "", c.third) : null, h("div", "bar", h("i")))),
+      c.buttons.length ? h("div", "btns", ...c.buttons.map((b) => h("span", "", b))) : null as unknown as Node,
+    );
   });
+  // Fonts: each card is its own sample.
+  const fontGrid = h("div", "set-fonts");
+  fontGrid.setAttribute("role", "radiogroup");
+  fontGrid.setAttribute("aria-label", "Font");
+  for (const f of FONTS) {
+    const b = h("button", "set-font", h("span", "sample", applyFont(f.id, "Sing it")), h("span", "name", f.name));
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-label", f.name);
+    b.addEventListener("click", () => void setPref("status_font", f.id).then(syncAll, fail));
+    fontGrid.append(reg(b, (el) => {
+      const on = String(P().status_font || "normal") === f.id;
+      el.classList.toggle("on", on);
+      el.setAttribute("aria-checked", String(on));
+    }));
+  }
+  const hideUnless = (c: HTMLElement, from: number, count: number, show: () => boolean) => {
+    for (const row of ([...c.children] as HTMLElement[]).slice(from, from + count)) reg(row, (el) => (el.hidden = !show()));
+  };
+  const lookRows: Row[] = [
+    { full: statusPreview },
+    { title: "Font", desc: "Works for a-z letters. Discord has no real fonts, so these are special letters: a few old phones show them as boxes, and screen readers can't read them." },
+    { full: fontGrid },
+    { title: "Use the font on" },
+    { full: seg([["Lyrics", "lyrics"], ["Song and artist", "song"], ["Both", "both"]], () => String(P().status_font_on || "lyrics"), (k) => setPref("status_font_on", k), true) },
+    { title: "Layout", desc: "What the two lines say. Pick one, or write your own with {title}, {artist}, {album} and {lyric}." },
+    { full: presetRow },
+    { title: "First line", ctl: field(statusDetails, (v) => setPref("status_details_template", v), "wide", DEFAULT_DETAILS) },
+    { title: "Second line", ctl: field(statusState, (v) => setPref("status_state_template", v), "wide", DEFAULT_STATE) },
+    { title: "Show every artist", desc: "Name everyone on the song, not only the first artist.", ctl: prefSwitch("all_artists") },
+    { title: "Long lyrics on two lines", desc: "Discord cuts long text off with \"…\". The rest of the lyric goes where the album name is.", ctl: prefSwitch("wrap_lyrics") },
+    { title: "Show the album name", desc: "On the last line of your status, when no lyric needs it. Turn it off if you keep mistaking it for a lyric.", ctl: prefSwitch("show_album") },
+    { title: "Play button", desc: "Friends can open the song from your profile. Discord hides your buttons from you, but your friends see them.", ctl: prefSwitch("listen_button") },
+    { title: "Second button", desc: "\"Get Statusify\" helps other people find the app. You can also use your own text and link." },
+    { full: seg([["Get Statusify", "statusify"], ["My own", "custom"], ["Off", "off"]], () => String(P().second_button || "statusify"), (k) => setPref("second_button", k), true) },
+    { title: "Button text", desc: "Up to 32 characters.", ctl: field(() => String(P().button_label ?? ""), (v) => setPref("button_label", v), "wide", "My playlist") },
+    { title: "Button link", note: () => (P().button_label && P().button_url ? "" : "The button shows up once it has a text and a link."), ctl: field(() => String(P().button_url ?? ""), (v) => setPref("button_url", v), "wide", "https://…") },
+  ];
+  const look = card(lookRows);
+  hideUnless(look, lookRows.length - 2, 2, () => P().second_button === "custom");
   const appIdBtn = reg(btn("Add…", () => appIdDialog(false)), (b) => (b.textContent = shell.app_id_set ? "Change…" : "Add…"));
   // Your own picture: load it here too, so a link that isn't one shows at once.
   let pictureNote = "";
@@ -740,9 +810,6 @@ function build(): HTMLElement {
     { title: "Show when paused", desc: 'Keep the status up with a "Paused" state.', ctl: prefSwitch("show_paused_rpc") },
     { title: "Song in the member list", desc: "Show the song under your name instead of the app name.", ctl: prefSwitch("status_shows_song") },
     { title: "Link the song to Spotify", desc: "Clicking the title opens the track.", ctl: prefSwitch("link_track") },
-    { title: "Show 'Listen on Spotify' button", desc: "Friends can open the track from your profile. Discord hides it from you.", ctl: prefSwitch("listen_button") },
-    { title: "Long lyrics on two lines", desc: "Discord cuts long text off with \"…\". The rest of the lyric goes where the album name is.", ctl: prefSwitch("wrap_lyrics") },
-    { title: "Show the album name", desc: "On the last line of your status, when no lyric needs it. Turn it off if you keep mistaking it for a lyric.", ctl: prefSwitch("show_album") },
     { title: "Hide swear words", desc: "Your status shows f*** instead, in lyrics, song titles and names. \"Only slurs\" hides words that insult a group of people and leaves normal swearing. English words only. The lyrics in Statusify itself stay as they are." },
     { full: seg([["Off", "false"], ["Only slurs", "slurs"], ["All", "true"]], () => String(P().censor_swears || "false"), (k) => setPref("censor_swears", k), true) },
     {
@@ -752,11 +819,6 @@ function build(): HTMLElement {
       ctl: group(picture, field(() => String(P().custom_image ?? ""), (v) => setPref("custom_image", v), "wide", "https://…")),
     },
     { title: "Instrumental text", desc: "Shown on Discord between sung lines.", ctl: field(() => String(P().instrumental_text ?? ""), (v) => setPref("instrumental_text", v), "wide") },
-    { title: "Status text", desc: "What the two lines of your status say. Pick a layout, or write your own with {title}, {artist}, {album} and {lyric}." },
-    { full: presetRow },
-    { title: "First line", ctl: field(statusDetails, (v) => setPref("status_details_template", v), "wide", DEFAULT_DETAILS) },
-    { title: "Second line", ctl: field(statusState, (v) => setPref("status_state_template", v), "wide", DEFAULT_STATE) },
-    { full: statusPreview },
     { title: "App profiles", desc: "Save several Discord App IDs and switch between them." },
     { full: list },
     {
@@ -843,9 +905,9 @@ function build(): HTMLElement {
         spotifyLive()
           ? "Statusify is reading Spotify through Spicetify."
           : mprisPlayer()
-            ? `Statusify is reading ${mprisPlayer()} directly (MPRIS). Lyrics come from LRCLIB; set up Spicetify for Spotify's own lyrics, the queue and likes.`
+            ? `Statusify is reading ${mprisPlayer()} directly. Lyrics come from LRCLIB; set up Spicetify for Spotify's own lyrics, the queue and likes.`
             : "Statusify reads Spotify, and gets the lyrics, through Spicetify.",
-      ctl: value(() => (spotifyLive() ? "Connected" : mprisPlayer() ? "MPRIS" : "Not connected"), 100, () => spotifyLive() || !!mprisPlayer()),
+      ctl: value(() => (spotifyLive() ? "Connected" : mprisPlayer() ? mprisPlayer() : "Not connected"), 100, () => spotifyLive() || !!mprisPlayer()),
     },
     {
       title: "Set up or repair",
@@ -857,13 +919,10 @@ function build(): HTMLElement {
     },
     {
       title: "Without Spicetify",
-      desc: "While the bridge is not connected, read the song from the player itself (MPRIS) and get lyrics from LRCLIB. Browsers are never read.",
+      desc: "While Spicetify is not connected, read the song from the player itself and get lyrics from LRCLIB. \"Spotify only\" includes other Spotify apps, like Spotifast. Browsers are never read.",
     },
     { full: seg([["Spotify only", "spotify"], ["Any music player", "any"], ["Off", "off"]], () => String(P().mpris ?? "spotify"), (k) => setPref("mpris", k), true) },
   ]);
-  // The MPRIS rows only mean something on Linux.
-  const spotifyRows = [...spotify.children] as HTMLElement[];
-  for (const row of spotifyRows.slice(2)) reg(row, (el) => (el.hidden = !isLinux()));
 
   // ── YouTube Music ──
   const YT_STATUS: Record<string, string> = {
@@ -893,6 +952,21 @@ function build(): HTMLElement {
       title: "Connection",
       desc: () => YT_HINT[yt()]?.() ?? "Turn it on above to connect.",
       ctl: value(() => YT_STATUS[yt()] ?? "Off", 120, () => yt() === "connected"),
+    },
+  ]);
+
+  // ── Riff ──
+  const riffState = () => String(snap?.extras?.riff || "off");
+  const riff = card([
+    {
+      title: "Use Riff",
+      desc: "Shows what plays in Riff, with lyrics from LRCLIB. Turn off Discord RPC in Riff's own settings, or both will show. Pause and skip in Riff itself.",
+      ctl: prefSwitch("riff"),
+    },
+    {
+      title: "Connection",
+      desc: () => ({ connected: "Statusify found Riff. Its song shows as soon as it plays.", searching: "Open Riff on this PC. It needs version 0.8.2 or newer." })[riffState()] ?? "Turn it on above to connect.",
+      ctl: value(() => ({ connected: "Connected", searching: "Not found" })[riffState()] ?? "Off", 120, () => riffState() === "connected"),
     },
   ]);
 
@@ -943,8 +1017,10 @@ function build(): HTMLElement {
     section("Playback"), playback,
     section("Window and startup"), windowCard,
     section("Discord"), discord,
+    section("Status look", "How the card on your Discord profile looks to others."), look,
     section("Spotify lyrics", "Lyrics and what's playing come from the Spotify desktop app, through Spicetify."), spotify,
     section("YouTube Music", "Play in Pear Desktop, a free YouTube Music app, instead of Spotify."), ytmusic,
+    section("Riff", "A free player for YouTube Music, SoundCloud and your own files."), riff,
     section("Global hotkeys", "Work while other apps have focus. Saved when you press Enter or click away."), hotkeys,
     section("History and privacy"), privacy,
     section("Updates"), updates,

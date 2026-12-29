@@ -286,8 +286,10 @@ pub fn act(env: &Env, action: &str, args: &Value) -> Result<Value, String> {
             let artist = args.get("artist").and_then(|v| v.as_str()).map(str::to_string).or(cur.as_ref().map(|c| c.1.clone())).ok_or("artist expected")?;
             let title = args.get("title").and_then(|v| v.as_str()).map(str::to_string).or(cur.as_ref().map(|c| c.2.clone())).unwrap_or_default();
             let terms = parse_blacklist(&env.config.get_or("preferences", "blacklist", ""));
+            // A song is also hidden for its other artists.
+            let artists = e.snapshot().track.filter(|t| t.artist == artist && t.title == title).map(|t| t.artists).unwrap_or_default();
             // Every term that matches this track has to go for it to show.
-            let (gone, keep): (Vec<String>, Vec<String>) = terms.into_iter().partition(|t| is_blacklisted(std::slice::from_ref(t), &artist, &title));
+            let (gone, keep): (Vec<String>, Vec<String>) = terms.into_iter().partition(|t| crate::engine::is_hidden(std::slice::from_ref(t), &artist, &artists, &title));
             if !gone.is_empty() {
                 save_blacklist(env, &keep);
                 crate::log(&format!("Blacklist: removed {}", gone.join(", ")));

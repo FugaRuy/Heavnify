@@ -64,6 +64,7 @@ pub enum Source {
     #[default]
     Spotify,
     YtMusic,
+    Riff,
 }
 
 struct Slot {
@@ -98,7 +99,7 @@ impl Slots {
 }
 
 /// Sends to whichever bridge is connected (nothing when none is). While none
-/// is, a stand-in (the MPRIS source on Linux) may take the player commands
+/// is, a stand-in (mpris.rs on Linux, winmedia.rs on Windows) may take the player commands
 /// instead.
 #[derive(Clone, Default)]
 pub struct Outbox {
@@ -118,7 +119,7 @@ impl Outbox {
     }
 
     /// Who takes the commands while no bridge is connected (None: nobody).
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
     pub fn set_stand_in(&self, tx: Option<mpsc::UnboundedSender<Value>>) {
         *self.stand_in.lock().unwrap() = tx;
     }
@@ -179,8 +180,8 @@ impl Outbox {
             return false;
         }
         if playing == Some(false) && was == Some(true) {
-            let other = [Source::Spotify, Source::YtMusic].into_iter().filter(|s| *s != source).find_map(|s| g.newest(s));
-            if let Some(o) = other.filter(|&o| g.v[o].playing == Some(true)) {
+            let others = [Source::Spotify, Source::YtMusic, Source::Riff].into_iter().filter(|s| *s != source).filter_map(|s| g.newest(s));
+            if let Some(o) = others.into_iter().find(|&o| g.v[o].playing == Some(true)) {
                 g.follow(o);
             }
         }

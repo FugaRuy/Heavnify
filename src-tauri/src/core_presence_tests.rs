@@ -22,6 +22,7 @@ fn snap(uri: &str, l: Lyrics, dur: i64) -> Snapshot {
         album: "X".into(),
         album_art: "https://i.scdn.co/image/1".into(),
         blacklisted: false,
+        ..Default::default()
     });
     s.duration_ms = dur;
     s.is_playing = true;
@@ -110,7 +111,7 @@ fn known_lyrics_wait_a_short_settle_then_publish_the_sung_line() {
     assert_eq!(a["type"], 2);
     assert_eq!(a["status_display_type"], 2);
     assert_eq!(a["details_url"], "https://open.spotify.com/track/a");
-    assert_eq!(a["buttons"][0]["label"], "Listen on Spotify");
+    assert_eq!(a["buttons"][0]["label"], "Play on Spotify");
     assert!(sim.states().contains(&"second".to_string()));
     assert!(sim.states().contains(&"third".to_string()));
     assert_eq!(sim.lines.last().unwrap(), "third");
@@ -227,7 +228,7 @@ fn per_track_offset_moves_the_lyrics() {
 #[test]
 fn activity_follows_the_rpc_toggles() {
     let s = snap("spotify:track:a", Lyrics::none(), 30000);
-    let set = Settings { status_shows_song: false, link_track: false, listen_button: false, ..Default::default() };
+    let set = Settings { status_shows_song: false, link_track: false, listen_button: false, second_button: None, ..Default::default() };
     let a = build_activity(&s, &["x".into()], true, &set, BASE_MS);
     assert_eq!(a["status_display_type"], 0);
     assert!(a.get("details_url").is_none());
@@ -242,7 +243,7 @@ fn activity_follows_the_rpc_toggles() {
     assert_eq!(a["assets"]["large_text"], "Lil Peep");
     let t = test_activity(&Settings::default(), BASE_MS);
     assert_eq!(t["state"], "✓ Test presence");
-    assert!(t.get("buttons").is_none());
+    assert_eq!(t["buttons"].as_array().unwrap().len(), 1, "only Get Statusify: there is no song to play");
 }
 
 #[test]
@@ -1248,7 +1249,7 @@ fn stress_run(seed: u64) {
 fn a_picture_of_your_own_replaces_every_cover() {
     let art = |custom: &str, art: &str| {
         let set = Settings { custom_image: custom.into(), ..Default::default() };
-        let a = ActivityInput { title: "T", artist: "A", album: "", art, uri: "spotify:track:x", lines: &[], timing: None };
+        let a = ActivityInput { title: "T", artist: "A", album: "", art, uri: "spotify:track:x", link: "", lines: &[], timing: None };
         activity(&a, &set, 0)["assets"]["large_image"].clone()
     };
     assert_eq!(art("", "https://cover"), "https://cover");
@@ -1364,18 +1365,18 @@ fn a_template_that_comes_out_empty_falls_back() {
 
 #[test]
 fn a_long_lyric_goes_on_where_the_album_is() {
-    assert_eq!(wrap_lyric(&["Short and sweet"]), None);
-    assert_eq!(wrap_lyric(&[]), None);
-    let two = wrap_lyric(&["The rain is on the window", "And nobody is home"]).unwrap();
+    assert_eq!(wrap_lyric(&["Short and sweet"], CARD_LINE), None);
+    assert_eq!(wrap_lyric(&[], CARD_LINE), None);
+    let two = wrap_lyric(&["The rain is on the window", "And nobody is home"], CARD_LINE).unwrap();
     assert_eq!(two, ("The rain is on the window".into(), "And nobody is home".into()));
-    let one = wrap_lyric(&["Walking all the way across the frozen river tonight"]).unwrap();
+    let one = wrap_lyric(&["Walking all the way across the frozen river tonight"], CARD_LINE).unwrap();
     assert_eq!(format!("{} {}", one.0, one.1), "Walking all the way across the frozen river tonight");
     assert!(one.0.chars().count().abs_diff(one.1.chars().count()) < 10, "{one:?}");
     // No space to part it at: Discord has to cut it.
-    assert_eq!(wrap_lyric(&["長".repeat(60).as_str()]), None);
+    assert_eq!(wrap_lyric(&["長".repeat(60).as_str()], CARD_LINE), None);
 
     let lines = vec!["The rain is on the window".to_string(), "And nobody is home".to_string()];
-    let input = |lines| ActivityInput { title: "T", artist: "A", album: "Album", art: "", uri: "", lines, timing: None };
+    let input = |lines| ActivityInput { title: "T", artist: "A", album: "Album", art: "", uri: "", link: "", lines, timing: None };
     let on = activity(&input(&lines), &Settings::default(), 0);
     assert_eq!((on["state"].as_str(), on["assets"]["large_text"].as_str()), (Some("The rain is on the window"), Some("And nobody is home")));
     let off = activity(&input(&lines), &Settings { wrap_lyrics: false, ..Default::default() }, 0);
@@ -1392,7 +1393,7 @@ fn a_long_lyric_goes_on_where_the_album_is() {
 #[test]
 fn swear_words_are_hidden_everywhere_on_the_status_only_when_asked() {
     let lines = vec!["The fucking rain is on the window".to_string(), "And this shit is cold".to_string()];
-    let input = ActivityInput { title: "Fuck It", artist: "The Bitches", album: "Good Shit", art: "", uri: "spotify:track:abc", lines: &lines, timing: None };
+    let input = ActivityInput { title: "Fuck It", artist: "The Bitches", album: "Good Shit", art: "", uri: "spotify:track:abc", link: "", lines: &lines, timing: None };
     assert_eq!(activity(&input, &Settings::default(), 0)["details"], "Fuck It — The Bitches", "off by default");
     let slurs = Settings { censor_swears: crate::censor::Hide::Slurs, ..Default::default() };
     assert_eq!(activity(&input, &slurs, 0)["details"], "Fuck It — The Bitches", "not a slur");
@@ -1406,4 +1407,112 @@ fn swear_words_are_hidden_everywhere_on_the_status_only_when_asked() {
     let own = Settings { state_template: "♪ {lyric} · {album}".into(), ..on };
     let a = activity(&ActivityInput { lines: &short, ..input }, &own, 0);
     assert_eq!((a["state"].as_str(), a["assets"]["large_text"].as_str()), (Some("♪ s*** · Good S***"), Some("Good S***")));
+}
+
+#[test]
+fn two_buttons_the_song_and_statusify() {
+    let mut s = snap("spotify:track:a", Lyrics::none(), 30000);
+    let labels = |s: &Snapshot, set: &Settings| -> Vec<String> {
+        let a = build_activity(s, &[], true, set, BASE_MS);
+        a["buttons"].as_array().map(|b| b.iter().map(|x| x["label"].as_str().unwrap().to_string()).collect()).unwrap_or_default()
+    };
+    assert_eq!(labels(&s, &Settings::default()), ["Play on Spotify", "Get Statusify"]);
+    let a = build_activity(&s, &[], true, &Settings::default(), BASE_MS);
+    assert_eq!(a["buttons"][1]["url"], REPO);
+    assert_eq!(labels(&s, &Settings { second_button: None, ..Default::default() }), ["Play on Spotify"]);
+    assert_eq!(labels(&s, &Settings { listen_button: false, ..Default::default() }), ["Get Statusify"]);
+    // Other places a song can be from, and one whose address stays private.
+    for (uri, link, want) in [
+        ("ytmusic:track:abc", "", Some("Play on YouTube Music")),
+        ("riff:x", "https://soundcloud.com/a/b", Some("Play on SoundCloud")),
+        ("mpris:vlc:1", "https://music.example.org/stream?token=secret", None),
+        ("mpris:vlc:1", "file:///home/me/a.mp3", None),
+        ("mpris:vlc:1", "https://soundcloud.com.evil.example/a", None),
+    ] {
+        let t = s.track.as_mut().unwrap();
+        (t.uri, t.link) = (uri.into(), link.into());
+        let got = labels(&s, &Settings::default());
+        assert_eq!(got.first().map(String::as_str), want.or(Some("Get Statusify")), "{uri} {link}");
+        let a = build_activity(&s, &[], true, &Settings::default(), BASE_MS);
+        assert_eq!(a.get("details_url").is_some(), want.is_some());
+    }
+}
+
+#[test]
+fn every_artist_is_named_on_the_first_line() {
+    let mut s = snap("spotify:track:a", Lyrics::none(), 30000);
+    let details = |s: &Snapshot, set: &Settings| build_activity(s, &[], true, set, BASE_MS)["details"].as_str().unwrap().to_string();
+    assert_eq!(details(&s, &Settings::default()), "GODS — Lil Peep");
+    s.track.as_mut().unwrap().artists = "Lil Peep, Lil Tracy, Horse Head".into();
+    assert_eq!(details(&s, &Settings::default()), "GODS — Lil Peep, Lil Tracy, Horse Head");
+    assert_eq!(details(&s, &Settings { all_artists: false, ..Default::default() }), "GODS — Lil Peep");
+    // Too many: whole names are left out, not half of one.
+    s.track.as_mut().unwrap().artists = (1..40).map(|k| format!("Artist {k}")).collect::<Vec<_>>().join(", ");
+    let d = details(&s, &Settings::default());
+    assert!(d.chars().count() <= 128 && d.chars().count() > 110, "{d}");
+    let last = d.rsplit(", ").next().unwrap();
+    assert!(last.starts_with("Artist ") && last.len() == "Artist 11".len(), "{d}");
+}
+
+#[test]
+fn a_font_goes_where_it_was_asked_to() {
+    let s = snap("spotify:track:a", Lyrics::none(), 30000);
+    let act = |font, font_on| build_activity(&s, &["la la".into()], true, &Settings { font, font_on, ..Default::default() }, BASE_MS);
+    let a = act(Font::Bold, FontOn::Lyrics);
+    assert_eq!((a["details"].as_str().unwrap(), a["state"].as_str().unwrap()), ("GODS — Lil Peep", "𝗹𝗮 𝗹𝗮"));
+    let a = act(Font::Bold, FontOn::Song);
+    assert_eq!((a["details"].as_str().unwrap(), a["state"].as_str().unwrap()), ("𝗚𝗢𝗗𝗦 — 𝗟𝗶𝗹 𝗣𝗲𝗲𝗽", "la la"));
+    let a = act(Font::SmallCaps, FontOn::Both);
+    assert_eq!((a["details"].as_str().unwrap(), a["state"].as_str().unwrap()), ("GODS — Lɪʟ Pᴇᴇᴘ", "ʟᴀ ʟᴀ"));
+    // It follows the lyric, not the line, and leaves the layout's own words alone.
+    let set = Settings { font: Font::Bold, details_template: "now: {lyric}".into(), state_template: "{title}".into(), ..Default::default() };
+    let a = build_activity(&s, &["la".into()], true, &set, BASE_MS);
+    assert_eq!((a["details"].as_str().unwrap(), a["state"].as_str().unwrap()), ("now: 𝗹𝗮", "GODS"));
+}
+
+#[test]
+fn no_font_makes_a_text_too_long_for_discord() {
+    let lyric = |n: usize| vec!["word ".repeat(n).trim().to_string()];
+    for font in [Font::Normal, Font::Bold, Font::Gothic, Font::Wide, Font::SmallCaps, Font::Bubbles] {
+        for wrap_lyrics in [true, false] {
+            for n in 1..40 {
+                let mut s = snap("spotify:track:a", Lyrics::none(), 30000);
+                s.track.as_mut().unwrap().title = "Title ".repeat(n);
+                s.track.as_mut().unwrap().album = "Album ".repeat(n);
+                for state_template in ["{lyric}", "♪ {lyric} · {artist}"] {
+                    let set = Settings { font, font_on: FontOn::Both, wrap_lyrics, state_template: state_template.into(), ..Default::default() };
+                    let a = build_activity(&s, &lyric(n), true, &set, BASE_MS);
+                    for t in [&a["details"], &a["state"], &a["assets"]["large_text"]] {
+                        let t = t.as_str().unwrap();
+                        assert!(crate::font::units(t) <= 128 && t.chars().count() >= 2, "{font:?} {n}: {t}");
+                    }
+                }
+            }
+        }
+    }
+    // Both halves of a lyric are in the font, or neither is.
+    let s = snap("spotify:track:a", Lyrics::none(), 30000);
+    for n in 1..30 {
+        let a = build_activity(&s, &lyric(n), true, &Settings { font: Font::Bold, show_album: false, ..Default::default() }, BASE_MS);
+        let plain = |t: &Value| t.as_str().map(|t| t.contains("word"));
+        if let Some(second) = plain(&a["assets"]["large_text"]) {
+            assert_eq!(plain(&a["state"]), Some(second), "{a}");
+        }
+    }
+}
+
+#[test]
+fn a_font_that_counts_twice_gets_shorter_updates() {
+    // Lines of 40 letters: three fit in 128, but not in bold on one line.
+    let words: Vec<String> = (0..40).map(|k| format!("abcdefghi abcdefghi abcdefghi abcdef {k}")).collect();
+    let l: Vec<(i64, &str)> = words.iter().enumerate().map(|(k, w)| (k as i64 * 1300, w.as_str())).collect();
+    for (wrap_lyrics, font) in [(false, Font::Bold), (true, Font::Bold), (false, Font::Wide)] {
+        let mut sim = Sim::new();
+        let mut s = snap("spotify:track:g", sheet(&l), 60000);
+        let set = Settings { font, wrap_lyrics, instrumental_text: "~".repeat(3), ..Default::default() };
+        sim.play(0, &mut s, 0, 50000, &set);
+        let st = sim.states();
+        assert!(st.len() > 5);
+        assert!(st.iter().all(|x| !x.contains("abc")), "never falls back to plain letters: {st:?}");
+    }
 }

@@ -1,0 +1,142 @@
+name: Players
+
+# The readers of other players against the real thing: Riff itself, the media
+# controls that Spotifast uses (its own library, with its example player;
+# Spotifast needs a Premium account to play), and Windows' media controls.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - src-tauri/src/winmedia*.rs
+      - src-tauri/src/mpris.rs
+      - src-tauri/src/players.rs
+      - src-tauri/src/riff*.rs
+      - src-tauri/src/cover.rs
+      - src-tauri/src/live_player_tests.rs
+      - tests/riff_play.mjs
+      - .github/workflows/players.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: players-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # What Spotifast 0.19.0 is built with.
+  FASTFRAME: efeb8a9e03af6c82b6d2220e87515e6b378279dd
+  RIFF_URL: https://github.com/rootscripts/riff/releases/download/v0.8.2/riff-0.8.2-win-x64.exe
+  RIFF_SHA256: 9267e47f45f52fc56803270b4e216aaeb3d8338ceb43d8e5e9ec4991bffbdbea
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          shared-key: statusify-windows-release
+          save-if: false
+      - run: npm ci && npm run build
+      - name: Build the tests
+        working-directory: src-tauri
+        run: cargo test --release --lib --no-run
+
+      - name: Windows' media controls
+        working-directory: src-tauri
+        run: cargo test --release --lib winmedia -- --nocapture --test-threads=1
+
+      - name: Cover lookup
+        if: always()
+        working-directory: src-tauri
+        run: cargo test --release --lib live_cover -- --ignored --nocapture
+
+      - name: Spotifast's media controls
+        if: always()
+        run: |
+          git init -q "$RUNNER_TEMP/fastframe" && cd "$RUNNER_TEMP/fastframe"
+          git fetch -q --depth 1 https://github.com/crmne/fastframe "$FASTFRAME" && git checkout -q FETCH_HEAD
+          cargo build -p fastframe-now-playing --example controls
+          # Under Spotifast's name: that is how Windows calls a player.
+          cp target/debug/examples/controls.exe spotifast.exe
+          ./spotifast.exe "" 90 > played.txt 2>&1 &
+          cd "$GITHUB_WORKSPACE/src-tauri"
+          STATUSIFY_MODE=spotify STATUSIFY_EXPECT="A Made-Up Song|The Examples" STATUSIFY_PAUSE=1 \
+            cargo test --release --lib live_player -- --ignored --nocapture
+          cat "$RUNNER_TEMP/fastframe/played.txt"
+
+      - name: Riff
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/riff" && cd "$RUNNER_TEMP/riff"
+          curl -fsSL -o setup.exe "$RIFF_URL"
+          echo "$RIFF_SHA256  setup.exe" | sha256sum -c
+          powershell -Command "Start-Process -Wait -FilePath .\setup.exe -ArgumentList '/S'"
+          exe=$(find "$(cygpath "$LOCALAPPDATA")/Programs" "/c/Program Files" -maxdepth 2 -iname 'riff.exe' 2>/dev/null | head -1)
+          echo "installed: $exe"
+          # Three minutes of a quiet tone.
+          node -e '
+            const rate = 8000, n = rate * 180, b = Buffer.alloc(44 + n * 2);
+            b.write("RIFF", 0); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16);
+            b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28);
+            b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40);
+            for (let i = 0; i < n; i++) b.writeInt16LE(Math.sin(i / 3) * 3000, 44 + i * 2);
+            require("fs").writeFileSync("tone.wav", b);'
+          "$exe" --remote-debugging-port=9333 > riff.txt 2>&1 &
+          node "$GITHUB_WORKSPACE/tests/riff_play.mjs" "$(cygpath -w "$PWD/tone.wav")" || { tail -40 riff.txt; exit 1; }
+          cd "$GITHUB_WORKSPACE/src-tauri"
+          cargo test --release --lib live_riff -- --ignored --nocapture
+
+      - name: Riff through Windows' media controls
+        if: always()
+        working-directory: src-tauri
+        run: STATUSIFY_EXPECT="Statusify Test Song|Riff Tester" STATUSIFY_PAUSE=1 cargo test --release --lib live_player -- --ignored --nocapture
+
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends dbus \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev \
+            libgtk-layer-shell-dev libssl-dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          shared-key: statusify-linux-release
+          save-if: false
+      - run: npm ci && npm run build
+      - name: Build the tests
+        working-directory: src-tauri
+        run: cargo test --release --lib --no-run
+      - name: Spotifast's media controls
+        run: |
+          git init -q "$RUNNER_TEMP/fastframe" && cd "$RUNNER_TEMP/fastframe"
+          git fetch -q --depth 1 https://github.com/crmne/fastframe "$FASTFRAME" && git checkout -q FETCH_HEAD
+          # Under Spotifast's name on the bus.
+          sed -i 's/App::new("fastframedemo", "fastframe demo")/App::new("spotifast", "Spotifast")/' crates/fastframe-now-playing/examples/controls.rs
+          cargo build -p fastframe-now-playing --example controls
+          cd "$GITHUB_WORKSPACE/src-tauri"
+          export STATUSIFY_MODE=spotify STATUSIFY_EXPECT="A Made-Up Song|The Examples" STATUSIFY_PAUSE=1
+          dbus-run-session -- bash -c '
+            "$RUNNER_TEMP/fastframe/target/debug/examples/controls" "" 90 &
+            cargo test --release --lib live_player -- --ignored --nocapture'

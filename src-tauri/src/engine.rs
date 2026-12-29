@@ -120,6 +120,11 @@ pub fn parse_blacklist(raw: &str) -> Vec<String> {
     raw.replace("\\n", "\n").lines().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty()).collect()
 }
 
+/// `is_blacklisted` for a song with several artists: any of them counts.
+pub fn is_hidden(terms: &[String], artist: &str, artists: &str, title: &str) -> bool {
+    is_blacklisted(terms, artist, title) || (!artists.is_empty() && is_blacklisted(terms, artists, title))
+}
+
 pub fn is_blacklisted(terms: &[String], artist: &str, title: &str) -> bool {
     if terms.is_empty() {
         return false;
@@ -209,7 +214,7 @@ impl Engine {
         let terms = self.blacklist();
         let mut g = self.inner.lock().unwrap();
         let Some(t) = g.snap.track.as_mut() else { return };
-        let b = is_blacklisted(&terms, &t.artist, &t.title);
+        let b = is_hidden(&terms, &t.artist, &t.artists, &t.title);
         if b != t.blacklisted {
             t.blacklisted = b;
             crate::log(&format!(
@@ -453,8 +458,10 @@ impl Engine {
                 self.write_listened(&mut g);
             }
             let (artist, title) = (s(m, "artist"), s(m, "title"));
-            let blacklisted = is_blacklisted(&self.blacklist(), &artist, &title);
-            let track = Track { uri: uri.clone(), artist, title, album: s(m, "album"), album_art: s(m, "album_art"), blacklisted };
+            let artists = s(m, "artists");
+            // The status names every artist, so each of them counts.
+            let blacklisted = is_hidden(&self.blacklist(), &artist, &artists, &title);
+            let track = Track { uri: uri.clone(), artist, title, album: s(m, "album"), album_art: s(m, "album_art"), blacklisted, artists, link: s(m, "link") };
             if blacklisted {
                 crate::log(&format!("Blacklisted — RPC suppressed  ·  {} — {}", track.artist, track.title));
             } else {

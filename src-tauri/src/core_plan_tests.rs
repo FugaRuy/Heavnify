@@ -167,7 +167,7 @@ fn replay_saved_songs() {
                     }
                     ok += b - a;
                     let ls: Vec<&str> = e.lines.iter().map(String::as_str).collect();
-                    let (x, y) = crate::presence::wrap_lyric(&ls).unwrap_or((crate::lyrics::join_lines(&ls), String::new()));
+                    let (x, y) = crate::presence::wrap_lyric(&ls, crate::presence::CARD_LINE).unwrap_or((crate::lyrics::join_lines(&ls), String::new()));
                     let vis = |s: &str| s.chars().take(crate::presence::CARD_LINE).collect::<String>();
                     if vis(&x) != x || vis(&y) != y {
                         cut += b - a;

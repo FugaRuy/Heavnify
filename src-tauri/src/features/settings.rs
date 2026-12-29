@@ -82,6 +82,12 @@ pub static DEFS: &[Def] = &[
     d("preferences", "status_shows_song", Kind::Bool, "true"),
     d("preferences", "link_track", Kind::Bool, "true"),
     d("preferences", "listen_button", Kind::Bool, "true"),
+    d("preferences", "second_button", Kind::Choice(&["statusify", "custom", "off"]), "statusify"),
+    d("preferences", "button_label", Kind::Text, ""),
+    d("preferences", "button_url", Kind::Text, ""),
+    d("preferences", "all_artists", Kind::Bool, "true"),
+    d("preferences", "status_font", Kind::Choice(crate::font::NAMES), "normal"),
+    d("preferences", "status_font_on", Kind::Choice(&["lyrics", "song", "both"]), "lyrics"),
     d("preferences", "custom_image", Kind::Text, ""),
     d("preferences", "wrap_lyrics", Kind::Bool, "true"),
     d("preferences", "show_album", Kind::Bool, "true"),
@@ -89,8 +95,9 @@ pub static DEFS: &[Def] = &[
     d("preferences", "instrumental_text", Kind::Text, INSTRUMENTAL_DEFAULT),
     d("preferences", "status_details_template", Kind::Text, crate::presence::DEFAULT_DETAILS_TEMPLATE),
     d("preferences", "status_state_template", Kind::Text, crate::presence::DEFAULT_STATE_TEMPLATE),
-    // Spotify (Linux: what to read when the Spicetify bridge is not connected)
+    // What to read when the Spicetify bridge is not connected (players.rs)
     d("preferences", "mpris", Kind::Choice(&["spotify", "any", "off"]), "spotify"),
+    d("preferences", "riff", Kind::Bool, "false"),
     // History and privacy
     d("preferences", "save_history", Kind::Bool, "true"),
     d("preferences", "blacklist", Kind::Lines, ""),
@@ -116,6 +123,18 @@ fn custom_image(t: &str) -> Result<String, String> {
         return Ok(t.to_string());
     }
     Err("Use a link that starts with https://. Discord can't load a file from your PC.".into())
+}
+
+/// Where the user's own button leads.
+fn button_url(t: &str) -> Result<String, String> {
+    let link = t.starts_with("https://") || t.starts_with("http://");
+    if t.len() > crate::presence::BUTTON_URL {
+        return Err("That link is too long for Discord (512 characters at most).".into());
+    }
+    if t.is_empty() || (link && t.len() > 10 && !t.contains(char::is_whitespace)) {
+        return Ok(t.to_string());
+    }
+    Err("Use a link that starts with https://.".into())
 }
 
 /// Check `value` against the setting's type and return the string to store.
@@ -152,6 +171,12 @@ pub fn normalize(def: &Def, value: &Value) -> Result<String, String> {
             }
             if def.key == "custom_image" {
                 return custom_image(&t);
+            }
+            if def.key == "button_url" {
+                return button_url(&t);
+            }
+            if def.key == "button_label" && crate::font::units(&t) > crate::presence::BUTTON_LABEL {
+                return Err("Discord allows 32 characters on a button.".into());
             }
             if def.key == "lyric_font" {
                 return Ok(validate_font(&t, &fonts_cached()));

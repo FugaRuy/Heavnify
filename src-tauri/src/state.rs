@@ -11,6 +11,10 @@ pub struct Track {
     pub album: String,
     pub album_art: String,
     pub blacklisted: bool,
+    /// Every artist, "A, B", when the player names more than one ("" = just `artist`).
+    pub artists: String,
+    /// The song's page on the web, when its uri does not say it.
+    pub link: String,
 }
 
 #[derive(Clone, Debug, Serialize, Default)]

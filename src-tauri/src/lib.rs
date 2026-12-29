@@ -11,6 +11,7 @@ mod db;
 mod discord;
 mod engine;
 mod features;
+mod font;
 mod lrclib;
 mod lyrics;
 mod panic_log;
@@ -19,7 +20,15 @@ mod shell_hotkeys;
 mod shell_tray;
 mod shell_window;
 mod state;
+mod players;
+mod riff;
+#[cfg(all(test, any(windows, target_os = "linux")))]
+mod live_player_tests;
 mod ytmusic;
+#[cfg(any(windows, test))]
+mod cover;
+#[cfg(any(windows, test))]
+mod winmedia;
 #[cfg(windows)]
 mod autostart;
 #[cfg(not(windows))]
@@ -233,6 +242,8 @@ pub fn run() {
             // The stand-in for the Spicetify bridge when it is not connected.
             #[cfg(target_os = "linux")]
             tauri::async_runtime::spawn(mpris::run(engine.clone(), outbox.clone(), config.clone()));
+            #[cfg(windows)]
+            tauri::async_runtime::spawn(winmedia::run(engine.clone(), outbox.clone(), config.clone()));
             let ctx = Arc::new(Ctx { engine: engine.clone(), outbox: outbox.clone(), config, app: handle, data_dir: dir.clone(), features: Default::default() });
             let feats = features::all();
             let _ = ctx.features.set(feats.clone());

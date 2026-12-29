@@ -97,7 +97,7 @@ struct Song {
 
 /// "Artist - Title" uploads: use the two halves. Songs and official videos
 /// already have a clean title; there only a repeated artist name is dropped.
-fn split_title(title: &str, artist: &str, kind: &str) -> (String, String) {
+pub fn split_title(title: &str, artist: &str, kind: &str) -> (String, String) {
     if let Some((left, right)) = title.split_once(" - ") {
         let (l, r) = (left.trim(), right.trim());
         if !l.is_empty() && !r.is_empty() {

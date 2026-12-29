@@ -23,6 +23,7 @@
 //! it is tested headless; `run_loop` drives it against the engine.
 
 use crate::censor::{censor, Hide};
+use crate::font::{units, Font};
 use crate::engine::plan::{self, Kind, Limits, Publish, Unit};
 use crate::engine::Engine;
 use crate::lyrics::{instrumental_gaps, join_lines, Lyrics};
@@ -77,14 +78,28 @@ pub const SEEK_SETTLE: Duration = Duration::from_millis(500);
 /// itself; this long after it one frame puts the progress bar right.
 pub const SEEK_BAR: Duration = Duration::from_millis(1000);
 pub const DEFAULT_INSTRUMENTAL: &str = "🎵 ─ ─ ─ ─ ─ ─ ─ ─ ─ 🎵";
-pub const LISTEN_LABEL: &str = "Listen on Spotify";
-pub const LISTEN_LABEL_YT: &str = "Listen on YouTube Music";
+/// The second button, unless the user has other plans for it.
+pub const GET_LABEL: &str = "Get Statusify";
+pub const REPO: &str = "https://github.com/KurepaBoss/Statusify";
+/// Discord's limits for a button; past them it drops the whole status.
+pub const BUTTON_LABEL: usize = 32;
+pub const BUTTON_URL: usize = 512;
 pub const PAUSED_TEXT: &str = "\u{23f8} Paused";
 
 /// What the member list shows after "Listening to": the song (DETAILS) or
 /// the Discord application's name (NAME).
 pub const STATUS_DISPLAY_NAME: i64 = 0;
 pub const STATUS_DISPLAY_DETAILS: i64 = 2;
+
+/// What the status font is used on.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum FontOn {
+    #[default]
+    Lyrics,
+    /// The title, the artists and the album.
+    Song,
+    Both,
+}
 
 /// The settings the loop follows, read live from statusify.cfg every tick.
 #[derive(Clone, Debug)]
@@ -94,6 +109,12 @@ pub struct Settings {
     pub status_shows_song: bool,
     pub link_track: bool,
     pub listen_button: bool,
+    /// (label, address) of the button after it.
+    pub second_button: Option<(String, String)>,
+    /// Name every artist of a song, not only the first.
+    pub all_artists: bool,
+    pub font: Font,
+    pub font_on: FontOn,
     /// Shown instead of every album cover: a link, or the name of a picture
     /// uploaded to the Discord application. "" = the cover.
     pub custom_image: String,
@@ -167,6 +188,10 @@ impl Default for Settings {
             status_shows_song: true,
             link_track: true,
             listen_button: true,
+            second_button: Some((GET_LABEL.into(), REPO.into())),
+            all_artists: true,
+            font: Font::Normal,
+            font_on: FontOn::Lyrics,
             custom_image: String::new(),
             wrap_lyrics: true,
             show_album: true,
@@ -187,6 +212,18 @@ impl Settings {
             s.status_shows_song = c.get_bool("preferences", "status_shows_song", true);
             s.link_track = c.get_bool("preferences", "link_track", true);
             s.listen_button = c.get_bool("preferences", "listen_button", true);
+            s.all_artists = c.get_bool("preferences", "all_artists", true);
+            s.second_button = match c.get_or("preferences", "second_button", "").trim() {
+                "off" => None,
+                "custom" => own_button(&c.get_or("preferences", "button_label", ""), &c.get_or("preferences", "button_url", "")),
+                _ => s.second_button,
+            };
+            s.font = Font::named(&c.get_or("preferences", "status_font", ""));
+            s.font_on = match c.get_or("preferences", "status_font_on", "").trim() {
+                "song" => FontOn::Song,
+                "both" => FontOn::Both,
+                _ => FontOn::Lyrics,
+            };
             s.custom_image = c.get_or("preferences", "custom_image", "").trim().to_string();
             s.wrap_lyrics = c.get_bool("preferences", "wrap_lyrics", true);
             s.show_album = c.get_bool("preferences", "show_album", true);
@@ -204,11 +241,72 @@ impl Settings {
     }
 }
 
-pub fn track_url(uri: &str) -> Option<String> {
+impl Settings {
+    fn lyric_font(&self) -> Font {
+        if self.font_on == FontOn::Song { Font::Normal } else { self.font }
+    }
+    fn song_font(&self) -> Font {
+        if self.font_on == FontOn::Lyrics { Font::Normal } else { self.font }
+    }
+    /// The artists as the status names them.
+    fn artist_of<'a>(&self, t: &'a crate::state::Track) -> &'a str {
+        if self.all_artists && !t.artists.is_empty() { &t.artists } else { &t.artist }
+    }
+    /// How many characters the planner may put into one update. In a font
+    /// whose letters count twice only half as many fit on a line; a lyric that
+    /// goes on to a second line has room for them all.
+    fn lyric_room(&self, title: &str, artist: &str, album: &str) -> usize {
+        let room = state_room(&self.state_template, title, artist, album);
+        let two_lines = self.wrap_lyrics && self.state_template == DEFAULT_STATE_TEMPLATE;
+        match (self.lyric_font().is_double(), two_lines) {
+            (false, _) => room,
+            // The halves are never quite alike.
+            (true, true) => room.min(MAX_STATE * 7 / 8),
+            (true, false) => (room / 2).max(32),
+        }
+    }
+}
+
+/// The user's own button; None until it has both a text and a link.
+fn own_button(label: &str, url: &str) -> Option<(String, String)> {
+    let (label, url) = (cut_units(label.trim(), BUTTON_LABEL), url.trim());
+    let link = url.starts_with("https://") || url.starts_with("http://");
+    (!label.is_empty() && link && url.len() <= BUTTON_URL).then(|| (label, url.to_string()))
+}
+
+/// The places a song can be opened at. Only these: a player's own address
+/// for a song can be a private server's, with the password in it.
+fn place(url: &str) -> Option<&'static str> {
+    let host = url.strip_prefix("https://")?.split(['/', '?', '#']).next()?;
+    Some(match host {
+        "open.spotify.com" => "Spotify",
+        "music.youtube.com" => "YouTube Music",
+        "www.youtube.com" | "youtube.com" | "youtu.be" => "YouTube",
+        "soundcloud.com" | "www.soundcloud.com" => "SoundCloud",
+        _ => return None,
+    })
+}
+
+/// The song's page, from its uri or else from the link its player gave.
+pub fn track_url(uri: &str, link: &str) -> Option<String> {
     if let Some(id) = uri.strip_prefix(crate::ytmusic::URI) {
         return Some(format!("https://music.youtube.com/watch?v={id}"));
     }
-    uri.strip_prefix("spotify:track:").map(|id| format!("https://open.spotify.com/track/{id}"))
+    if let Some(id) = uri.strip_prefix("spotify:track:") {
+        return Some(format!("https://open.spotify.com/track/{id}"));
+    }
+    (link.len() <= 256 && place(link).is_some()).then(|| link.to_string())
+}
+
+/// The first `n` units of `s` (font::units), never half a character.
+fn cut_units(s: &str, n: usize) -> String {
+    let mut left = n;
+    s.chars().take_while(|c| { let fits = c.len_utf16() <= left; left = left.saturating_sub(c.len_utf16()); fits }).collect()
+}
+
+/// A text for Discord: in the font if that fits its limit, else plain.
+fn fit(styled: String, plain: &str) -> String {
+    if units(&styled) <= MAX_STATE { styled } else { cut_units(plain, MAX_STATE) }
 }
 
 fn cut(s: &str, n: usize) -> String {
@@ -222,10 +320,10 @@ pub const CARD_LINE: usize = 34;
 /// A lyric in two halves, for the second and third line of the card; None
 /// when it fits on one. Several sung lines are parted between two of them, a
 /// single one at the space that leaves the halves most alike.
-pub fn wrap_lyric(lines: &[&str]) -> Option<(String, String)> {
+pub fn wrap_lyric(lines: &[&str], card_line: usize) -> Option<(String, String)> {
     let len = |s: &str| s.chars().count();
     let whole = join_lines(lines);
-    if len(&whole) <= CARD_LINE {
+    if len(&whole) <= card_line {
         return None;
     }
     let halves: Vec<(String, String)> = if lines.len() > 1 {
@@ -244,6 +342,8 @@ pub struct ActivityInput<'a> {
     pub album: &'a str,
     pub art: &'a str,
     pub uri: &'a str,
+    /// Its page on the web, if the uri does not say it.
+    pub link: &'a str,
     pub lines: &'a [String],
     /// (position, duration) for the progress bar; None for none.
     pub timing: Option<(i64, i64)>,
@@ -260,20 +360,28 @@ pub fn activity(a: &ActivityInput, s: &Settings, now_ms: i64) -> Value {
         let clean = ActivityInput { title: &title, artist: &artist, album: &album, lines: &lines, ..*a };
         return activity(&clean, &Settings { censor_swears: Hide::Nothing, ..s.clone() }, now_ms);
     }
-    let label = cut(&format!("{} — {}", a.title, a.artist), 128);
+    // Too many artists for the line: the last ones are left out whole.
+    let mut artist = a.artist;
+    while units(a.title) + units(artist) + 3 > MAX_STATE {
+        let Some((fewer, _)) = artist.rsplit_once(", ") else { break };
+        artist = fewer;
+    }
+    let a = &ActivityInput { artist, ..*a };
+    let label = cut_units(&format!("{} — {}", a.title, a.artist), MAX_STATE);
+    let (lyric_font, song_font) = (s.lyric_font(), s.song_font());
+    let styled = [a.title, a.artist, a.album].map(|t| song_font.apply(t));
+    // A template filled in, in the font if that fits.
+    let fill = |template: &str, lyric: &str| {
+        let in_font = TemplateVars { title: &styled[0], artist: &styled[1], album: &styled[2], lyric: &lyric_font.apply(lyric) };
+        let plain = TemplateVars { title: a.title, artist: a.artist, album: a.album, lyric };
+        fit(render_template(template, &in_font).trim().to_string(), render_template(template, &plain).trim())
+    };
     let f: Vec<&str> = a.lines.iter().map(String::as_str).filter(|l| !l.is_empty()).collect();
     let lyric = if f.is_empty() { String::new() } else { join_lines(&f) };
-    fn vars<'b>(a: &'b ActivityInput, lyric: &'b str) -> TemplateVars<'b> {
-        TemplateVars { title: a.title, artist: a.artist, album: a.album, lyric }
-    }
     // The first line. Discord rejects an activity with a text field shorter
     // than 2 characters, so a template that comes out empty (the lyric on the
     // first line, between lines) says the song instead.
-    let details = if s.details_template == DEFAULT_DETAILS_TEMPLATE {
-        label.clone()
-    } else {
-        Some(cut(render_template(&s.details_template, &vars(a, &lyric)).trim(), 128)).filter(|d| d.chars().count() >= 2).unwrap_or_else(|| label.clone())
-    };
+    let details = Some(fill(&s.details_template, &lyric)).filter(|d| d.chars().count() >= 2).unwrap_or_else(|| label.clone());
     // Hover text on the cover: the album. Discord rejects the whole activity
     // if a text field is shorter than 2 characters.
     let hover = [a.album.trim(), a.artist, label.as_str()]
@@ -289,35 +397,47 @@ pub fn activity(a: &ActivityInput, s: &Settings, now_ms: i64) -> Value {
         "assets": {"large_image": picture},
     });
     if s.show_album {
-        act["assets"]["large_text"] = json!(cut(&hover, 128));
+        act["assets"]["large_text"] = json!(fit(song_font.apply(&hover), &hover));
     }
-    let page = track_url(a.uri);
+    let page = track_url(a.uri, a.link);
     if let (true, Some(url)) = (s.link_track, &page) {
         act["details_url"] = json!(url);
         act["assets"]["large_url"] = json!(url);
     }
     // Buttons ride in the same payload: free against the rate budget.
+    let mut buttons = vec![];
     if let (true, Some(url)) = (s.listen_button, &page) {
-        act["buttons"] = json!([{"label": if a.uri.starts_with(crate::ytmusic::URI) { LISTEN_LABEL_YT } else { LISTEN_LABEL }, "url": url}]);
+        buttons.push(json!({"label": format!("Play on {}", place(url).unwrap_or("Spotify")), "url": url}));
+    }
+    if let Some((label, url)) = &s.second_button {
+        buttons.push(json!({"label": label, "url": url}));
+    }
+    if !buttons.is_empty() {
+        act["buttons"] = json!(buttons);
     }
     act["state"] = json!(if s.state_template == DEFAULT_STATE_TEMPLATE {
-        if f.is_empty() { "— ".to_string() } else { cut(&lyric, MAX_STATE) }
+        if f.is_empty() { "— ".to_string() } else { fit(lyric_font.apply(&lyric), &lyric) }
     } else {
         let room = state_room(&s.state_template, a.title, a.artist, a.album);
         let shown = cut(&lyric, room);
-        let line = cut(render_template(&s.state_template, &vars(a, &shown)).trim(), MAX_STATE);
+        let line = fill(&s.state_template, &shown);
         // Only decoration left (a note, a pair of quotes around nothing): the usual dash.
         if line.chars().any(char::is_alphanumeric) && line.chars().count() >= 2 { line } else { "— ".to_string() }
     });
     if s.wrap_lyrics && s.state_template == DEFAULT_STATE_TEMPLATE {
-        if let Some((first, second)) = wrap_lyric(&f) {
-            act["state"] = json!(cut(&first, MAX_STATE));
-            act["assets"]["large_text"] = json!(cut(&second, MAX_STATE));
+        if let Some(plain) = wrap_lyric(&f, lyric_font.card_line()) {
+            let halves = (lyric_font.apply(&plain.0), lyric_font.apply(&plain.1));
+            // Never one half in the font and one not.
+            let (first, second) = if units(&halves.0).max(units(&halves.1)) <= MAX_STATE { halves } else { plain };
+            act["state"] = json!(cut_units(&first, MAX_STATE));
+            act["assets"]["large_text"] = json!(cut_units(&second, MAX_STATE));
         }
     }
     // "Listening to ...": the Discord application's own name unless told.
     if a.uri.starts_with(crate::ytmusic::URI) {
         act["name"] = json!("YouTube Music");
+    } else if page.as_deref().and_then(place) == Some("SoundCloud") {
+        act["name"] = json!("SoundCloud");
     }
     // Milliseconds: whole seconds let the progress bar drift up to 1 s.
     if let Some((pos, dur)) = a.timing {
@@ -335,10 +455,11 @@ pub fn build_activity(snap: &Snapshot, lines: &[String], timed: bool, s: &Settin
     activity(
         &ActivityInput {
             title: &t.title,
-            artist: &t.artist,
+            artist: s.artist_of(t),
             album: &t.album,
             art: &t.album_art,
             uri: &t.uri,
+            link: &t.link,
             lines,
             timing: timed.then(|| (snap.estimated_position(now_ms), snap.duration_ms)),
         },
@@ -356,6 +477,7 @@ pub fn test_activity(s: &Settings, now_ms: i64) -> Value {
             album: "",
             art: "",
             uri: "",
+            link: "",
             lines: &["✓ Test presence".to_string()],
             timing: None,
         },
@@ -788,7 +910,7 @@ impl Presence {
             }
             let hist: Vec<f64> = self.rl.iter().map(|x| pos - now.duration_since(*x).as_secs_f64() * 1000.0).collect();
             let wait = self.gate_until(known).map_or(0.0, |c| c.saturating_duration_since(now).as_secs_f64() * 1000.0);
-            let room = snap.track.as_ref().map_or(MAX_STATE, |t| state_room(&s.state_template, &t.title, &t.artist, &t.album));
+            let room = snap.track.as_ref().map_or(MAX_STATE, |t| s.lyric_room(&t.title, s.artist_of(t), &t.album));
             let lim = Limits { calls: RATE_CALLS, window_ms: RATE_WINDOW.as_secs_f64() * 1000.0, max_state: room, even: true, ..Default::default() };
             self.upcoming = Some(plan::plan(&self.units, pos, &hist, &self.shown, pos + wait, lim));
             self.plan_anchor = (pos, now);

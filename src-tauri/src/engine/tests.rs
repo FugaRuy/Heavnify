@@ -485,3 +485,12 @@ async fn quitting_with_history_off_writes_nothing() {
     assert!(e.store.as_ref().unwrap().recent_plays(5).unwrap().is_empty());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn a_guest_on_the_song_is_blacklisted_too() {
+    let terms = vec!["guest".to_string(), "main song".to_string()];
+    assert!(is_hidden(&terms[..1], "Main", "Main, Guest", "Song"));
+    assert!(!is_hidden(&terms[..1], "Main", "", "Song"));
+    // What "Blacklist this song" saves: the main artist and the title.
+    assert!(is_hidden(&terms[1..], "Main", "Main, Guest", "Song") && is_hidden(&terms[1..], "Main", "", "Song"));
+}

@@ -9,16 +9,27 @@ export const DEFAULT_DETAILS = "{title} — {artist}";
 export const DEFAULT_STATE = "{lyric}";
 
 export type StatusVars = { title: string; artist: string; album: string; lyric: string };
-export type StatusPreset = { id: string; name: string; details: string; state: string };
 
-/** Ready-made layouts. The first is what Statusify has always shown. */
-export const STATUS_PRESETS: StatusPreset[] = [
-  { id: "default", name: "Standard", details: DEFAULT_DETAILS, state: DEFAULT_STATE },
-  { id: "note", name: "With a note", details: DEFAULT_DETAILS, state: "♪ {lyric}" },
-  { id: "quote", name: "Quoted", details: DEFAULT_DETAILS, state: "“{lyric}”" },
-  { id: "artist", name: "Artist first", details: "{artist} — {title}", state: DEFAULT_STATE },
-  { id: "lyric-top", name: "Lyric on top", details: "{lyric}", state: "{title} — {artist}" },
-];
+/** A layout is three choices that go together in any way. */
+export type Layout = { first: "title" | "artist"; lyric: "below" | "above"; style: "plain" | "note" | "quote" };
+/** What Statusify has always shown. */
+export const DEFAULT_LAYOUT: Layout = { first: "title", lyric: "below", style: "plain" };
+const STYLES: Record<Layout["style"], string> = { plain: DEFAULT_STATE, note: "♪ {lyric}", quote: "“{lyric}”" };
+
+export function layoutTemplates(l: Layout): { details: string; state: string } {
+  const song = l.first === "artist" ? "{artist} — {title}" : DEFAULT_DETAILS;
+  const lyric = STYLES[l.style];
+  return l.lyric === "above" ? { details: lyric, state: song } : { details: song, state: lyric };
+}
+
+export const LAYOUTS: Layout[] = (["title", "artist"] as const).flatMap((first) =>
+  (["below", "above"] as const).flatMap((lyric) => (["plain", "note", "quote"] as const).map((style) => ({ first, lyric, style }))));
+
+/** The choices these two templates are, or null for the user's own text. */
+export function layoutOf(details: string, state: string): Layout | null {
+  const [d, s] = [details.trim() || DEFAULT_DETAILS, state.trim() || DEFAULT_STATE];
+  return LAYOUTS.find((l) => { const t = layoutTemplates(l); return t.details === d && t.state === s; }) ?? null;
+}
 
 /** {title}, {artist}, {album} and {lyric} are filled in; anything else stays as typed. */
 export function renderTemplate(template: string, v: StatusVars): string {
@@ -32,25 +43,20 @@ const cut = (s: string, n: number) => [...s].slice(0, n).join("");
 export function previewStatus(details: string, state: string, v: StatusVars): { details: string; state: string } {
   const label = cut(`${v.title} — ${v.artist}`, MAX);
   const d = cut(renderTemplate(details.trim() || DEFAULT_DETAILS, v).trim(), MAX);
+  const bare = !v.lyric && details.includes("{lyric}");
   const st = state.trim() || DEFAULT_STATE;
   const fixed = [...renderTemplate(st, { ...v, lyric: "" })].length;
   const room = st.includes("{lyric}") ? Math.max(32, MAX - fixed) : MAX;
   const s = cut(renderTemplate(st, { ...v, lyric: cut(v.lyric, room) }).trim(), MAX);
   return {
-    details: [...d].length >= 2 ? d : label,
+    details: [...d].length >= 2 && !(bare && !/[\p{L}\p{N}]/u.test(d)) ? d : label,
     state: /[\p{L}\p{N}]/u.test(s) && [...s].length >= 2 ? s : "—",
   };
 }
 
-/** The preset these two templates are, or null for a custom pair. */
-export function presetOf(details: string, state: string): StatusPreset | null {
-  const [d, s] = [details.trim() || DEFAULT_DETAILS, state.trim() || DEFAULT_STATE];
-  return STATUS_PRESETS.find((p) => p.details === d && p.state === s) ?? null;
-}
-
 /** What the profile card looks like: presence.rs `activity`, for the preview. */
 export type CardOptions = {
-  details: string; state: string; font: string; fontOn: string; wrap: boolean; album: boolean;
+  details: string; state: string; lyricFont: string; songFont: string; wrap: boolean; album: boolean;
   play: string | null; second: string | null;
 };
 export type Card = { details: string; state: string; third: string; buttons: string[] };
@@ -71,9 +77,17 @@ export function wrapLyric(text: string, line: number): [string, string] | null {
   return best;
 }
 
+/** presence.rs `lyric_frame`: the decoration around a lyric that is alone on its line. */
+function lyricFrame(template: string): [string, string] | null {
+  const at = template.indexOf("{lyric}");
+  if (at < 0) return null;
+  const [before, after] = [template.slice(0, at), template.slice(at + 7)];
+  return !/\{/.test(before + after) && [...before, ...after].length <= 6 ? [before, after] : null;
+}
+
 export function previewCard(o: CardOptions, v: StatusVars): Card {
-  const lyric = (t: string) => (o.fontOn === "song" ? t : applyFont(o.font, t));
-  const song = (t: string) => (o.fontOn === "lyrics" ? t : applyFont(o.font, t));
+  const lyric = (t: string) => applyFont(o.lyricFont, t);
+  const song = (t: string) => applyFont(o.songFont, t);
   // Discord counts like JavaScript does; what gets too long stays plain.
   const fit = (styled: string, plain: string) => (styled.length <= MAX ? styled : plain);
   const plain = previewStatus(o.details, o.state, v);
@@ -84,10 +98,12 @@ export function previewCard(o: CardOptions, v: StatusVars): Card {
     third: o.album ? fit(song(v.album), v.album) : "",
     buttons: [o.play, o.second].filter((b): b is string => !!b),
   };
-  const halves = o.wrap && (o.state.trim() || DEFAULT_STATE) === DEFAULT_STATE ? wrapLyric(v.lyric, o.fontOn === "song" ? 34 : (CARD_LINE[o.font] ?? 34)) : null;
-  if (halves) {
-    const both = halves.map(lyric);
-    [card.state, card.third] = both.every((h) => h.length <= MAX) ? both : halves;
+  const frame = lyricFrame(o.state.trim() || DEFAULT_STATE);
+  const halves = o.wrap && frame ? wrapLyric(v.lyric, (CARD_LINE[o.lyricFont] ?? 34) - [...frame.join("")].length) : null;
+  if (frame && halves) {
+    const framed = ([a, b]: string[]) => [frame[0] + a, b + frame[1]];
+    const both = framed(halves.map(lyric));
+    [card.state, card.third] = both.every((t) => t.length <= MAX) ? both : framed(halves);
   }
   return card;
 }

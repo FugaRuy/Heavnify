@@ -87,7 +87,7 @@ pub static DEFS: &[Def] = &[
     d("preferences", "button_url", Kind::Text, ""),
     d("preferences", "all_artists", Kind::Bool, "true"),
     d("preferences", "status_font", Kind::Choice(crate::font::NAMES), "normal"),
-    d("preferences", "status_font_on", Kind::Choice(&["lyrics", "song", "both"]), "lyrics"),
+    d("preferences", "status_song_font", Kind::Choice(crate::font::NAMES), "normal"),
     d("preferences", "custom_image", Kind::Text, ""),
     d("preferences", "wrap_lyrics", Kind::Bool, "true"),
     d("preferences", "show_album", Kind::Bool, "true"),

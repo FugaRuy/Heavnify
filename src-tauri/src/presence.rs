@@ -91,16 +91,6 @@ pub const PAUSED_TEXT: &str = "\u{23f8} Paused";
 pub const STATUS_DISPLAY_NAME: i64 = 0;
 pub const STATUS_DISPLAY_DETAILS: i64 = 2;
 
-/// What the status font is used on.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum FontOn {
-    #[default]
-    Lyrics,
-    /// The title, the artists and the album.
-    Song,
-    Both,
-}
-
 /// The settings the loop follows, read live from statusify.cfg every tick.
 #[derive(Clone, Debug)]
 pub struct Settings {
@@ -113,8 +103,9 @@ pub struct Settings {
     pub second_button: Option<(String, String)>,
     /// Name every artist of a song, not only the first.
     pub all_artists: bool,
-    pub font: Font,
-    pub font_on: FontOn,
+    pub lyric_font: Font,
+    /// For the title, the artists and the album.
+    pub song_font: Font,
     /// Shown instead of every album cover: a link, or the name of a picture
     /// uploaded to the Discord application. "" = the cover.
     pub custom_image: String,
@@ -168,6 +159,14 @@ pub fn render_template(template: &str, v: &TemplateVars) -> String {
     out
 }
 
+/// What stands before and after the lyric on a line that holds nothing else
+/// but a little decoration ("♪ {lyric}"). Such a line can go on to a second.
+fn lyric_frame(template: &str) -> Option<(&str, &str)> {
+    let (before, after) = template.trim().split_once("{lyric}")?;
+    let plain = |s: &str| !s.contains('{');
+    (plain(before) && plain(after) && before.chars().chain(after.chars()).count() <= 6).then_some((before, after))
+}
+
 /// How many characters of lyric fit on the lyric line once the rest of its
 /// template is written out. The planner packs lines up to this, so a prefix
 /// never pushes the end of a lyric off the line.
@@ -190,8 +189,8 @@ impl Default for Settings {
             listen_button: true,
             second_button: Some((GET_LABEL.into(), REPO.into())),
             all_artists: true,
-            font: Font::Normal,
-            font_on: FontOn::Lyrics,
+            lyric_font: Font::Normal,
+            song_font: Font::Normal,
             custom_image: String::new(),
             wrap_lyrics: true,
             show_album: true,
@@ -218,12 +217,8 @@ impl Settings {
                 "custom" => own_button(&c.get_or("preferences", "button_label", ""), &c.get_or("preferences", "button_url", "")),
                 _ => s.second_button,
             };
-            s.font = Font::named(&c.get_or("preferences", "status_font", ""));
-            s.font_on = match c.get_or("preferences", "status_font_on", "").trim() {
-                "song" => FontOn::Song,
-                "both" => FontOn::Both,
-                _ => FontOn::Lyrics,
-            };
+            s.lyric_font = Font::named(&c.get_or("preferences", "status_font", ""));
+            s.song_font = Font::named(&c.get_or("preferences", "status_song_font", ""));
             s.custom_image = c.get_or("preferences", "custom_image", "").trim().to_string();
             s.wrap_lyrics = c.get_bool("preferences", "wrap_lyrics", true);
             s.show_album = c.get_bool("preferences", "show_album", true);
@@ -242,12 +237,6 @@ impl Settings {
 }
 
 impl Settings {
-    fn lyric_font(&self) -> Font {
-        if self.font_on == FontOn::Song { Font::Normal } else { self.font }
-    }
-    fn song_font(&self) -> Font {
-        if self.font_on == FontOn::Lyrics { Font::Normal } else { self.font }
-    }
     /// The artists as the status names them.
     fn artist_of<'a>(&self, t: &'a crate::state::Track) -> &'a str {
         if self.all_artists && !t.artists.is_empty() { &t.artists } else { &t.artist }
@@ -256,9 +245,11 @@ impl Settings {
     /// whose letters count twice only half as many fit on a line; a lyric that
     /// goes on to a second line has room for them all.
     fn lyric_room(&self, title: &str, artist: &str, album: &str) -> usize {
-        let room = state_room(&self.state_template, title, artist, album);
-        let two_lines = self.wrap_lyrics && self.state_template == DEFAULT_STATE_TEMPLATE;
-        match (self.lyric_font().is_double(), two_lines) {
+        // The line the lyric is on; "Above the song" puts it on the first.
+        let on_top = !self.state_template.contains("{lyric}") && self.details_template.contains("{lyric}");
+        let room = state_room(if on_top { &self.details_template } else { &self.state_template }, title, artist, album);
+        let two_lines = self.wrap_lyrics && lyric_frame(&self.state_template).is_some();
+        match (self.lyric_font.is_double(), two_lines) {
             (false, _) => room,
             // The halves are never quite alike.
             (true, true) => room.min(MAX_STATE * 7 / 8),
@@ -368,7 +359,7 @@ pub fn activity(a: &ActivityInput, s: &Settings, now_ms: i64) -> Value {
     }
     let a = &ActivityInput { artist, ..*a };
     let label = cut_units(&format!("{} — {}", a.title, a.artist), MAX_STATE);
-    let (lyric_font, song_font) = (s.lyric_font(), s.song_font());
+    let (lyric_font, song_font) = (s.lyric_font, s.song_font);
     let styled = [a.title, a.artist, a.album].map(|t| song_font.apply(t));
     // A template filled in, in the font if that fits.
     let fill = |template: &str, lyric: &str| {
@@ -381,7 +372,11 @@ pub fn activity(a: &ActivityInput, s: &Settings, now_ms: i64) -> Value {
     // The first line. Discord rejects an activity with a text field shorter
     // than 2 characters, so a template that comes out empty (the lyric on the
     // first line, between lines) says the song instead.
-    let details = Some(fill(&s.details_template, &lyric)).filter(|d| d.chars().count() >= 2).unwrap_or_else(|| label.clone());
+    // So does one with only the decoration left, like a pair of quotes.
+    let bare = lyric.is_empty() && s.details_template.contains("{lyric}");
+    let details = Some(fill(&s.details_template, &lyric))
+        .filter(|d| d.chars().count() >= 2 && !(bare && !d.chars().any(char::is_alphanumeric)))
+        .unwrap_or_else(|| label.clone());
     // Hover text on the cover: the album. Discord rejects the whole activity
     // if a text field is shorter than 2 characters.
     let hover = [a.album.trim(), a.artist, label.as_str()]
@@ -424,13 +419,20 @@ pub fn activity(a: &ActivityInput, s: &Settings, now_ms: i64) -> Value {
         // Only decoration left (a note, a pair of quotes around nothing): the usual dash.
         if line.chars().any(char::is_alphanumeric) && line.chars().count() >= 2 { line } else { "— ".to_string() }
     });
-    if s.wrap_lyrics && s.state_template == DEFAULT_STATE_TEMPLATE {
-        if let Some(plain) = wrap_lyric(&f, lyric_font.card_line()) {
-            let halves = (lyric_font.apply(&plain.0), lyric_font.apply(&plain.1));
+    if let (true, Some((before, after))) = (s.wrap_lyrics, lyric_frame(&s.state_template)) {
+        let decoration = before.chars().chain(after.chars()).count();
+        if let Some((one, two)) = wrap_lyric(&f, lyric_font.card_line() - decoration) {
+            let halves = (format!("{before}{}", lyric_font.apply(&one)), format!("{}{after}", lyric_font.apply(&two)));
+            let plain = (format!("{before}{one}"), format!("{two}{after}"));
             // Never one half in the font and one not.
             let (first, second) = if units(&halves.0).max(units(&halves.1)) <= MAX_STATE { halves } else { plain };
             act["state"] = json!(cut_units(&first, MAX_STATE));
             act["assets"]["large_text"] = json!(cut_units(&second, MAX_STATE));
+            // Discord puts the cover's link on this line too, and a lyric is
+            // not a link. The title still opens the song.
+            if let Some(assets) = act["assets"].as_object_mut() {
+                assets.remove("large_url");
+            }
         }
     }
     // "Listening to ...": the Discord application's own name unless told.

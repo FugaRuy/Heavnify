@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { guideStatus, guideSteps } from "../src/pages/settings_guide.ts";
 
-const base = { spotify: false, ytmusic: "searching", app: "", code: "", uri: "", linux: false };
+const base = { spotify: false, ytmusic: "searching", app: "", code: "", uri: "", linux: false, riff: "off", reader: "" };
 const done = (p, s) => guideSteps(p, { ...base, ...s }).map((x) => x.done);
 
 test("YouTube Music steps are ticked as Pear Desktop answers", () => {
@@ -40,6 +40,22 @@ test("the other app has a switch to turn on first and shows a code", () => {
   assert.deepEqual(d({ ytmusic: "waiting", code: "8135" }), [true, true, true, false, false]);
   assert.deepEqual(d({ ytmusic: "connected", uri: "ytmusic:track:x" }), [true, true, true, true, true]);
   assert.ok(guideSteps("ytmdesktop", { ...base, app: "ytmdesktop", ytmusic: "waiting", code: "8135" })[3].text.includes("8135"));
+});
+
+test("Riff is found by itself, and only a song of its own ends the guide", () => {
+  assert.deepEqual(done("riff", { riff: "searching" }), [false, false, false]);
+  assert.deepEqual(done("riff", { riff: "connected" }), [true, false, false]);
+  assert.deepEqual(done("riff", { riff: "connected", uri: "spotify:track:x" }), [true, false, false]);
+  assert.deepEqual(done("riff", { riff: "connected", uri: "ytmusic:track:x" }), [true, true, true]);
+  assert.deepEqual(done("riff", { riff: "connected", uri: "riff:song:1f" }), [true, true, true]);
+  assert.match(guideStatus("riff", { ...base, riff: "searching" }, false), /Looking for Riff/);
+});
+
+test("Spotifast is done once its song is read, and says when Spotify is in the way", () => {
+  assert.deepEqual(done("spotifast", { spotify: true, uri: "spotify:track:x" }), [false, false, false]);
+  assert.match(guideStatus("spotifast", { ...base, spotify: true }, false), /still open/);
+  assert.deepEqual(done("spotifast", { reader: "spotify", uri: "spotify:track:x" }), [false, false, false]);
+  assert.deepEqual(done("spotifast", { reader: "spotifast", uri: "spotify:track:x" }), [true, true, true]);
 });
 
 test("one app being connected does not tick the other one's steps", () => {

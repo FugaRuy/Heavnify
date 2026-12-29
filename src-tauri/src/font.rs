@@ -25,7 +25,7 @@ pub enum Font {
     Bubbles,
 }
 
-/// The values of the setting `status_font`.
+/// The values of the settings `status_font` (lyrics) and `status_song_font`.
 pub const NAMES: &[&str] = &["normal", "bold", "italic", "serif", "script", "gothic", "typewriter", "outline", "wide", "smallcaps", "bubbles"];
 const ALL: [Font; 11] = [
     Font::Normal, Font::Bold, Font::Italic, Font::Serif, Font::Script, Font::Gothic, Font::Typewriter, Font::Outline, Font::Wide, Font::SmallCaps,

@@ -1,11 +1,11 @@
 // Settings page (owner: shell agent). Port of the Python app's Settings page:
 // grouped cards, one control per row, everything saves as you change it.
-import { STATUS_PRESETS, DEFAULT_DETAILS, DEFAULT_STATE, presetOf, previewCard } from "./settings_status";
+import { type Layout, DEFAULT_LAYOUT, DEFAULT_DETAILS, DEFAULT_STATE, layoutOf, layoutTemplates, previewCard } from "./settings_status";
 import { FONTS, applyFont } from "./status_font";
 import { call, onSnapshot, player, position, seek, type Snapshot } from "../api";
 import { getPrefs, initTheme, onPrefs, refreshPrefs, setPrefs, type Prefs } from "./settings_theme";
 import { availableText, changelogText, checkFailedMessage, checkMessage, installLabel, shouldAutoShow, updateDescription, type CheckResult, type UpdateInfo } from "./settings_update";
-import { guideStatus, guideSteps, type GuideState, type Player } from "./settings_guide";
+import { PLAYER_NAMES, guideStatus, guideSteps, type GuideState, type Player } from "./settings_guide";
 import "./settings.css";
 
 initTheme();
@@ -130,8 +130,10 @@ function seg(options: [string, string][], get: () => string, choose: (k: string)
   });
   return reg(wrap, (el) => {
     const cur = get();
-    const i = Math.max(0, options.findIndex((o) => o[1] === cur));
-    el.style.setProperty("--i", String(i));
+    // "" is none of them.
+    const i = cur === "" ? -1 : Math.max(0, options.findIndex((o) => o[1] === cur));
+    el.classList.toggle("none", i < 0);
+    if (i >= 0) el.style.setProperty("--i", String(i));
     buttons.forEach((b, k) => b.classList.toggle("on", k === i));
   });
 }
@@ -673,21 +675,13 @@ function build(): HTMLElement {
   // Status templates: presets, the two fields, and what they come out as.
   const statusDetails = () => String(P().status_details_template ?? DEFAULT_DETAILS);
   const statusState = () => String(P().status_state_template ?? DEFAULT_STATE);
-  const presetRow = h("div", "set-btnrow wrap");
-  for (const preset of STATUS_PRESETS) {
-    const b = btn(preset.name, () => {
-      void (async () => {
-        try {
-          await setPref("status_details_template", preset.details);
-          await setPref("status_state_template", preset.state);
-        } catch (e) {
-          fail(e);
-        }
-        syncAll();
-      })();
-    });
-    presetRow.append(reg(b, (el) => el.classList.toggle("on", presetOf(statusDetails(), statusState())?.id === preset.id)));
-  }
+  const layout = () => layoutOf(statusDetails(), statusState());
+  const layoutSeg = (part: keyof Layout, options: [string, string][]) =>
+    seg(options, () => layout()?.[part] ?? "", async (k) => {
+      const t = layoutTemplates({ ...(layout() ?? DEFAULT_LAYOUT), [part]: k } as Layout);
+      await setPref("status_details_template", t.details);
+      await setPref("status_state_template", t.state);
+    }, true);
   // The profile card as friends see it, with every setting below applied.
   const songNow = () => {
     const t = snap?.track;
@@ -710,10 +704,11 @@ function build(): HTMLElement {
     if (kind === "statusify") return "Get Statusify";
     return kind === "custom" && P().button_url ? String(P().button_label || "") || null : null;
   };
+  const fontOf = (key: string) => String(P()[key] || "normal");
   const statusPreview = reg(h("div", "set-dc"), (el) => {
     const uri = snap?.track?.uri || "";
     const c = previewCard({
-      details: statusDetails(), state: statusState(), font: String(P().status_font || "normal"), fontOn: String(P().status_font_on || "lyrics"),
+      details: statusDetails(), state: statusState(), lyricFont: fontOf("status_font"), songFont: fontOf("status_song_font"),
       wrap: !!P().wrap_lyrics, album: !!P().show_album,
       play: P().listen_button && place() ? `Play on ${place()}` : null, second: secondButton(),
     }, songNow());
@@ -729,7 +724,12 @@ function build(): HTMLElement {
       c.buttons.length ? h("div", "btns", ...c.buttons.map((b) => h("span", "", b))) : null as unknown as Node,
     );
   });
-  // Fonts: each card is its own sample.
+  // Fonts: each card is its own sample. One grid, for the text picked above it.
+  let fontFor = "status_font";
+  const fontNames = () => {
+    const name = (key: string) => FONTS.find((f) => f.id === fontOf(key))?.name ?? "Normal";
+    return `Lyrics: ${name("status_font")}. Song and artist: ${name("status_song_font")}.`;
+  };
   const fontGrid = h("div", "set-fonts");
   fontGrid.setAttribute("role", "radiogroup");
   fontGrid.setAttribute("aria-label", "Font");
@@ -737,9 +737,9 @@ function build(): HTMLElement {
     const b = h("button", "set-font", h("span", "sample", applyFont(f.id, "Sing it")), h("span", "name", f.name));
     b.setAttribute("role", "radio");
     b.setAttribute("aria-label", f.name);
-    b.addEventListener("click", () => void setPref("status_font", f.id).then(syncAll, fail));
+    b.addEventListener("click", () => void setPref(fontFor, f.id).then(syncAll, fail));
     fontGrid.append(reg(b, (el) => {
-      const on = String(P().status_font || "normal") === f.id;
+      const on = fontOf(fontFor) === f.id;
       el.classList.toggle("on", on);
       el.setAttribute("aria-checked", String(on));
     }));
@@ -749,12 +749,21 @@ function build(): HTMLElement {
   };
   const lookRows: Row[] = [
     { full: statusPreview },
-    { title: "Font", desc: "Works for a-z letters. Discord has no real fonts, so these are special letters: a few old phones show them as boxes, and screen readers can't read them." },
+    { title: "Fonts", desc: "The lyrics and the song can each have their own. Works for a-z letters. Discord has no real fonts, so these are special letters: a few old phones show them as boxes, and screen readers can't read them." },
+    { title: "Choose a font for", desc: fontNames },
+    { full: seg([["Lyrics", "status_font"], ["Song and artist", "status_song_font"]], () => fontFor, (k) => { fontFor = k; }, true) },
     { full: fontGrid },
-    { title: "Use the font on" },
-    { full: seg([["Lyrics", "lyrics"], ["Song and artist", "song"], ["Both", "both"]], () => String(P().status_font_on || "lyrics"), (k) => setPref("status_font_on", k), true) },
-    { title: "Layout", desc: "What the two lines say. Pick one, or write your own with {title}, {artist}, {album} and {lyric}." },
-    { full: presetRow },
+    { title: "Comes first" },
+    { full: layoutSeg("first", [["Song", "title"], ["Artist", "artist"]]) },
+    { title: "Lyric position" },
+    { full: layoutSeg("lyric", [["Below the song", "below"], ["Above the song", "above"]]) },
+    { title: "Lyric style" },
+    { full: layoutSeg("style", [["Plain", "plain"], ["♪ Note", "note"], ["“Quotes”", "quote"]]) },
+    {
+      title: "Your own text",
+      desc: "Write the two lines yourself with {title}, {artist}, {album} and {lyric}.",
+      note: () => (layout() ? "" : "You use your own text now. Picking a layout above replaces it."),
+    },
     { title: "First line", ctl: field(statusDetails, (v) => setPref("status_details_template", v), "wide", DEFAULT_DETAILS) },
     { title: "Second line", ctl: field(statusState, (v) => setPref("status_state_template", v), "wide", DEFAULT_STATE) },
     { title: "Show every artist", desc: "Name everyone on the song, not only the first artist.", ctl: prefSwitch("all_artists") },
@@ -918,6 +927,11 @@ function build(): HTMLElement {
       ctl: btn("Set up…", () => guideDialog("spotify")),
     },
     {
+      title: "Spotifast",
+      desc: "A light Spotify app that needs no Spicetify, but does need Spotify Premium.",
+      ctl: btn("Set up…", () => guideDialog("spotifast")),
+    },
+    {
       title: "Without Spicetify",
       desc: "While Spicetify is not connected, read the song from the player itself and get lyrics from LRCLIB. \"Spotify only\" includes other Spotify apps, like Spotifast. Browsers are never read.",
     },
@@ -962,6 +976,11 @@ function build(): HTMLElement {
       title: "Use Riff",
       desc: "Shows what plays in Riff, with lyrics from LRCLIB. Turn off Discord RPC in Riff's own settings, or both will show. Pause and skip in Riff itself.",
       ctl: prefSwitch("riff"),
+    },
+    {
+      title: "Setup guide",
+      desc: "Shows the steps and ticks them off as you go. Opening it turns Riff on.",
+      ctl: btn("Set up…", () => guideDialog("riff")),
     },
     {
       title: "Connection",
@@ -1129,7 +1148,9 @@ function playerDialog() {
   pickDialog("Where do you listen to music?", [
     ["Spotify", "With the Spotify desktop app", () => guideDialog("spotify")],
     ["YouTube Music", "With a free desktop app", ytAppDialog],
-  ], "You can use both. The other one is in Settings whenever you want it.", "Later");
+    ["Spotifast", "A light Spotify app. Needs Spotify Premium", () => guideDialog("spotifast")],
+    ["Riff", "Free. Plays YouTube Music, SoundCloud and your own files", () => guideDialog("riff")],
+  ], "You can use more than one. The others are in Settings whenever you want them.", "Later");
 }
 
 /** YouTube Music has no app of its own: which of the two that work. */
@@ -1150,6 +1171,8 @@ function guideDialog(player: Player) {
     code: String(snap?.extras?.ytmusic?.code || ""),
     uri: snap?.track?.uri ?? "",
     linux: isLinux(),
+    riff: String(snap?.extras?.riff || "off"),
+    reader: String((snap?.extras?.mpris as Record<string, any> | null | undefined)?.name ?? ""),
   });
   const err = h("div", "set-dialog-err");
   const list = h("ol", "set-guide");
@@ -1174,7 +1197,9 @@ function guideDialog(player: Player) {
   const turnOn = async () => {
     err.textContent = "";
     try {
-      await setPref("ytmusic", true);
+      if (player === "riff") await setPref("riff", true);
+      else if (player === "spotifast") await setPref("mpris", "spotify");
+      else await setPref("ytmusic", true);
     } catch (e) {
       err.textContent = String(e);
     }
@@ -1210,7 +1235,7 @@ function guideDialog(player: Player) {
           return false;
         },
       };
-  const back = dialog(player === "spotify" ? "Set up Spotify" : player === "pear" ? "Set up Pear Desktop" : "Set up YouTube Music Desktop App", [list, status, err], [
+  const back = dialog(`Set up ${PLAYER_NAMES[player]}`, [list, status, err], [
     { text: "Close", kind: "ghost" },
     action,
   ]);
@@ -1236,7 +1261,8 @@ function guideDialog(player: Player) {
   };
   syncs.push(run);
   run();
-  if (player !== "spotify" && !P().ytmusic) void turnOn();
+  const off = player === "riff" ? !P().riff : player === "spotifast" ? P().mpris === "off" : player !== "spotify" && !P().ytmusic;
+  if (off) void turnOn();
 }
 
 /** True while a key press belongs to a text field (or similar), not to the app. */

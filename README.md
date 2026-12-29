@@ -35,7 +35,9 @@ Version 3 is a rewrite in Rust and [Tauri](https://tauri.app). It replaces the P
 
 ## 🆕 What's New in v3.6.0
 
-**Fonts for your status.** Pick from ten: bold, script, gothic, typewriter, bubbles and more, for the lyrics, the song name or both. The new **Settings → Status look** shows your Discord card as you change it.
+**Fonts for your status.** Pick from ten: bold, script, gothic, typewriter, bubbles and more, with one font for the lyrics and another for the song and artist if you like. The new **Settings → Status look** shows your Discord card as you change it.
+
+**Layouts you can combine.** Song or artist first, the lyric below or above the song, and plain, with a note or in quotes: pick each one separately.
 
 **A second button.** Under your status, next to *Play on Spotify*, friends now see *Get Statusify*. You can put your own text and link there, or turn it off, in **Settings → Status look**.
 
@@ -44,6 +46,12 @@ Version 3 is a rewrite in Rust and [Tauri](https://tauri.app). It replaces the P
 **Windows: lyrics without Spicetify.** While Spicetify isn't connected, Statusify reads the song from Windows' media controls and gets the lyrics from LRCLIB. That works with Spotify and with [Spotifast](https://github.com/crmne/spotifast), and with other players once you choose **Settings → Spotify lyrics → Without Spicetify → Any music player**. Linux could do this already; Spotifast is now included there too.
 
 **Riff.** Statusify can show what plays in [Riff](https://github.com/rootscripts/riff), a free player for YouTube Music, SoundCloud and your own files. Turn it on in **Settings → Riff**.
+
+**Setup guides for Riff and Spotifast.** The first start now offers them next to Spotify and YouTube Music. Later you find them in **Settings**, or [below](#riff).
+
+**Lyrics on time.** Spotify sometimes reports a wrong position, and the lyrics then ran late. Statusify now notices and asks again. Restart Spotify once after the update.
+
+**A lyric is no longer a link.** When a long lyric went on where the album name is, that line opened the song.
 
 **Coming from 3.5.1 or older on Windows? Install this one by hand.** There, **Install update** closes Statusify and nothing happens. Quit Statusify (also from the icon next to the clock), then download and run [Statusify-Setup.exe](https://github.com/KurepaBoss/Statusify/releases/latest/download/Statusify-Setup.exe). Your settings and history stay. After that, the button works.
 
@@ -55,7 +63,7 @@ Notes for earlier versions are on the [Releases page](https://github.com/KurepaB
 
 **Presence and lyrics**
 - 🎤 **Synced lyrics on your Discord status.** The current line is the status text of a *Listening* activity. Discord accepts only five updates every 20 seconds, so Statusify plans the updates a few seconds ahead from the lyric sheet and packs lines together before a fast passage instead of running out in the middle of one.
-- 🔤 **Fonts.** Ten styles for the lyrics, the song name or both, with a live preview of your Discord card (**Settings → Status look**). They are special Unicode letters, because Discord has no real fonts: they work for a-z, a few old phones show boxes, and screen readers can't read them.
+- 🔤 **Fonts.** Ten styles, separately for the lyrics and for the song and artist, with a live preview of your Discord card (**Settings → Status look**). They are special Unicode letters, because Discord has no real fonts: they work for a-z, a few old phones show boxes, and screen readers can't read them.
 - 🔗 **Title linked to Spotify** and two optional buttons, *Play on Spotify* and one of your choice (Discord hides them from you, your friends see them), every artist on the song, the album cover as the activity image and the album as its hover text.
 - 🎵 **Spotify, YouTube Music and more.** YouTube Music works through the free Pear Desktop or YouTube Music Desktop App; see [YouTube Music](#youtube-music). [Riff](https://github.com/rootscripts/riff) has its own switch, and other music players work through the system's media controls (**Without Spicetify → Any music player**).
 - 🖼️ **Your own picture** instead of the album cover, from a link (**Settings → Discord → Your own picture**).
@@ -184,6 +192,22 @@ Good to know:
 - YouTube Music Desktop App's Companion server can be reached by other devices on your network too, but only a program you allowed gets anything from it.
 - By default Pear Desktop's API Server can be reached by other devices on your network, though each has to be allowed first. To keep it on your PC, set **Plugins → API Server → Hostname** to `127.0.0.1`. Leave the port at `26538`.
 
+### Riff
+
+[Riff](https://github.com/rootscripts/riff) is a free, open-source player for YouTube Music, SoundCloud and your own files. Do step 1 of [First run](#first-run), then pick **Riff** on the first start or press **Settings → Riff → Set up…**:
+
+1. Install Riff 0.8.2 or newer from its [download page](https://github.com/rootscripts/riff/releases/latest) and open it.
+2. Turn off Discord RPC in Riff's own settings, or both will show a status.
+3. Play a song. Lyrics come from LRCLIB; pause and skip in Riff.
+
+### Spotifast
+
+[Spotifast](https://github.com/crmne/spotifast) is a light, open-source Spotify app. It needs Spotify Premium to play music, but no Spicetify. Do step 1 of [First run](#first-run), then pick **Spotifast** on the first start or press **Settings → Spotify lyrics → Spotifast → Set up…**:
+
+1. Install it from its [download page](https://spotifast.rocks/download/) and follow its own steps to connect your account.
+2. Close the normal Spotify app. While that one is open and set up with Statusify, your status follows it.
+3. Play a song. Lyrics come from LRCLIB.
+
 ### After a Spotify update
 
 Spotify updates throw away Spicetify's changes, and the lyrics stop. Restarting Spotify won't bring them back, because Spotify runs the copy `spicetify apply` injected into its own files, not the extension file. Press **Settings → Spotify lyrics → Set up…** again: it's safe to repeat, and it re-applies the bridge (restarting Spotify).
@@ -217,7 +241,7 @@ For Discord, Statusify uses the same Rich Presence feature that games use to sho
 No, only on Windows and Linux PCs. While it runs on your PC, friends can still see your status from their phones.
 
 **Does it work with Apple Music or SoundCloud?**
-SoundCloud works through [Riff](https://github.com/rootscripts/riff), a free player: turn on **Settings → Riff**. The Apple Music app for Windows should work if you choose **Settings → Spotify lyrics → Without Spicetify → Any music player**, but nobody has tested it yet. Tell us if it does. Neither works in the browser.
+SoundCloud works through [Riff](https://github.com/rootscripts/riff), a free player ([how to set it up](#riff)). The Apple Music app for Windows should work if you choose **Settings → Spotify lyrics → Without Spicetify → Any music player**, but nobody has tested it yet. Tell us if it does. Neither works in the browser.
 
 **Can other people see the buttons under my status?**
 Yes. Discord hides your own buttons from you, but your friends see them.

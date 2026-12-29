@@ -2,7 +2,10 @@
 // DOM and of imports so they are testable on their own
 // (tests/settings_guide.test.mjs, run with `node --test`).
 
-export type Player = "spotify" | "pear" | "ytmdesktop";
+export type Player = "spotify" | "pear" | "ytmdesktop" | "spotifast" | "riff";
+export const PLAYER_NAMES: Record<Player, string> = {
+  spotify: "Spotify", pear: "Pear Desktop", ytmdesktop: "YouTube Music Desktop App", spotifast: "Spotifast", riff: "Riff",
+};
 export type Step = {
   title: string;
   text: string;
@@ -22,12 +25,19 @@ export type GuideState = {
   /** Uri of the song Statusify is following, or "". */
   uri: string;
   linux: boolean;
+  /** extras.riff: off | searching | connected */
+  riff: string;
+  /** extras.mpris.name: the player read without Spicetify, or "". */
+  reader: string;
 };
 
 export const PEAR_URL = "https://github.com/pear-devs/pear-desktop/releases/latest";
 export const YTMD_URL = "https://github.com/ytmdesktop/ytmdesktop/releases/latest";
 export const SPOTIFY_URL = "https://www.spotify.com/download/";
 export const SPICETIFY_URL = "https://spicetify.app/";
+
+export const RIFF_URL = "https://github.com/rootscripts/riff/releases/latest";
+export const SPOTIFAST_URL = "https://spotifast.rocks/download/";
 
 export const isYtMusic = (uri: string) => uri.startsWith("ytmusic:");
 
@@ -76,6 +86,31 @@ export function guideSteps(player: Player, s: GuideState): Step[] {
       { title: "Play a song", text: "Your status appears on Discord by itself.", done: answered && isYtMusic(s.uri) },
     ]);
   }
+  if (player === "riff") {
+    const found = s.riff === "connected";
+    return settle([
+      {
+        title: "Install Riff and open it",
+        text: `A free app made by the community. You need version 0.8.2 or newer: ${s.linux ? "the file that ends in .AppImage" : "the file that ends in .exe"}.`,
+        done: found,
+        link: { text: "Download Riff ↗", url: RIFF_URL },
+      },
+      { title: "Turn off Discord RPC in Riff's settings", text: "Otherwise Riff shows a status of its own next to this one.", done: false },
+      { title: "Play a song", text: "Your status appears on Discord by itself. Pause and skip in Riff.", done: found && (isYtMusic(s.uri) || s.uri.startsWith("riff:")) },
+    ]);
+  }
+  if (player === "spotifast") {
+    return settle([
+      {
+        title: "Install Spotifast and log in",
+        text: "A free app made by the community. It only plays music with Spotify Premium, and shows you how to connect your account.",
+        done: false,
+        link: { text: "Download Spotifast ↗", url: SPOTIFAST_URL },
+      },
+      { title: "Close the normal Spotify app", text: "While it's open and set up with Statusify, your status follows that one.", done: false },
+      { title: "Play a song", text: "Your status appears on Discord by itself. You don't need Spicetify.", done: s.reader.startsWith("spotifast") && s.uri !== "" },
+    ]);
+  }
   const steps: Step[] = [
     {
       title: "Install Spotify and log in",
@@ -113,8 +148,10 @@ export function guideSteps(player: Player, s: GuideState): Step[] {
 export function guideStatus(player: Player, s: GuideState, setupStarted: boolean): string {
   const steps = guideSteps(player, s);
   if (steps.every((x) => x.done)) return "All set. You can close this.";
+  if (player === "riff") return s.riff === "connected" ? "Found Riff. Now play a song." : "Looking for Riff…";
+  if (player === "spotifast") return s.spotify ? "The normal Spotify app is still open." : "Waiting for a song in Spotifast…";
   if (player !== "spotify") {
-    const name = player === "pear" ? "Pear Desktop" : "YouTube Music Desktop App";
+    const name = PLAYER_NAMES[player];
     const mine = s.app === player ? s.ytmusic : "";
     if (mine === "connected") return "Connected. Now play a song.";
     if (mine === "waiting") return `Found ${name}. Press Allow there.`;

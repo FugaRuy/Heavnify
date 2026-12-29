@@ -44,7 +44,8 @@ id either way, so history, pinned lyrics and per-song offsets carry over.
 
 **Settings → Spotify lyrics → Without Spicetify** chooses what may be read:
 
-- **Spotify only** (the default): Spotify clients.
+- **Spotify only** (the default): Spotify clients, including
+  [Spotifast](https://github.com/crmne/spotifast), ncspot, psst and Spotube.
 - **Any music player**: whatever player is playing (VLC, mpv, Rhythmbox, …).
   Browsers, `playerctld` and KDE Connect are never read. The song is then
   linked to Spotify only when it is a Spotify track.

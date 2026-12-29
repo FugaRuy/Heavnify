@@ -211,7 +211,7 @@
 .set-dc .btns span { flex: 1; min-width: 0; padding: 7px 10px; border-radius: 6px; background: #4e5058; color: #fff; font-weight: 500; text-align: center;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .set-fonts { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 8px; }
-.set-font { all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 3px; padding: 10px 12px; border-radius: 8px; min-width: 0;
+.set-font { all: unset; box-sizing: border-box; color: var(--fg); cursor: pointer; display: grid; gap: 3px; padding: 10px 12px; border-radius: 8px; min-width: 0;
   background: var(--card-hi); box-shadow: inset 0 0 0 1px var(--hair); transition: background 0.15s, box-shadow 0.15s; }
 .set-font:hover { background: color-mix(in srgb, var(--fg) 13%, transparent); }
 .set-font.on { box-shadow: inset 0 0 0 2px var(--accent); }

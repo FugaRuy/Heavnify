@@ -71,11 +71,15 @@ jobs:
           cargo build -p fastframe-now-playing --example controls
           # Under Spotifast's name: that is how Windows calls a player.
           cp target/debug/examples/controls.exe spotifast.exe
-          ./spotifast.exe "" 90 > played.txt 2>&1 &
+          ./spotifast.exe "" 300 > played.txt 2>&1 &
           cd "$GITHUB_WORKSPACE/src-tauri"
           STATUSIFY_MODE=spotify STATUSIFY_EXPECT="A Made-Up Song|The Examples" STATUSIFY_PAUSE=1 \
             cargo test --release --lib live_player -- --ignored --nocapture
           cat "$RUNNER_TEMP/fastframe/played.txt"
+
+      - name: Stop it
+        if: always()
+        run: taskkill //F //IM spotifast.exe || true
 
       - name: Riff
         if: always()
@@ -137,6 +141,8 @@ jobs:
           cargo build -p fastframe-now-playing --example controls
           cd "$GITHUB_WORKSPACE/src-tauri"
           export STATUSIFY_MODE=spotify STATUSIFY_EXPECT="A Made-Up Song|The Examples" STATUSIFY_PAUSE=1
+          cargo test --release --lib --no-run
           dbus-run-session -- bash -c '
-            "$RUNNER_TEMP/fastframe/target/debug/examples/controls" "" 90 &
+            "$RUNNER_TEMP/fastframe/target/debug/examples/controls" "" 300 &
+            trap "kill %1" EXIT
             cargo test --release --lib live_player -- --ignored --nocapture'

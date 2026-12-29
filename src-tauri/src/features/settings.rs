@@ -51,6 +51,9 @@ pub const LANGUAGES: [(&str, &str); 21] = [
     ("ko", "Korean"), ("zh-CN", "Chinese"), ("sv", "Swedish"),
 ];
 
+/// presence::BADGES, and the two choices that are not one of them.
+const BADGE_NAMES: &[&str] = &["off", "custom", "vinyl", "equalizer", "cassette", "headphones", "note", "heart", "brokenheart", "star", "moon", "flame"];
+
 pub static DEFS: &[Def] = &[
     // Lyrics
     d("preferences", "lrclib_fallback", Kind::Bool, "true"),
@@ -89,6 +92,10 @@ pub static DEFS: &[Def] = &[
     d("preferences", "status_font", Kind::Choice(crate::font::NAMES), "normal"),
     d("preferences", "status_song_font", Kind::Choice(crate::font::NAMES), "normal"),
     d("preferences", "custom_image", Kind::Text, ""),
+    d("preferences", "status_name", Kind::Choice(&["player", "artist", "song", "custom"]), "player"),
+    d("preferences", "status_name_text", Kind::Text, ""),
+    d("preferences", "status_badge", Kind::Choice(BADGE_NAMES), "off"),
+    d("preferences", "badge_image", Kind::Text, ""),
     d("preferences", "wrap_lyrics", Kind::Bool, "true"),
     d("preferences", "show_album", Kind::Bool, "true"),
     d("preferences", "censor_swears", Kind::Choice(&["false", "slurs", "true"]), "false"),
@@ -123,6 +130,27 @@ fn custom_image(t: &str) -> Result<String, String> {
         return Ok(t.to_string());
     }
     Err("Use a link that starts with https://. Discord can't load a file from your PC.".into())
+}
+
+/// A status look as a file to share: where the user says, in the save dialog.
+/// Ok(None) = cancelled.
+fn save_look(ctx: &Ctx, name: &str, text: &str) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    if text.len() > 64 * 1024 || !serde_json::from_str::<Value>(text).is_ok_and(|v| v.is_object()) {
+        return Err("That is not a look.".into());
+    }
+    let picked = ctx.app.dialog().file().set_title("Save your look").add_filter("Statusify look", &["json"]).set_file_name(look_file(name)).blocking_save_file();
+    let Some(mut path) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    if path.extension().is_none() {
+        path.set_extension("json");
+    }
+    std::fs::write(&path, text).map_err(|e| format!("Couldn't save it: {e}"))?;
+    Ok(Some(path.file_name().unwrap_or_default().to_string_lossy().into_owned()))
+}
+
+fn look_file(name: &str) -> String {
+    let clean: String = name.chars().filter(|c| c.is_alphanumeric() || " -_".contains(*c)).take(40).collect();
+    format!("{}.json", if clean.trim().is_empty() { "Statusify look" } else { clean.trim() })
 }
 
 /// Where the user's own button leads.
@@ -169,7 +197,7 @@ pub fn normalize(def: &Def, value: &Value) -> Result<String, String> {
             if def.key == "translate_to" && !t.is_empty() && !LANGUAGES.iter().any(|(c, _)| *c == t) {
                 return Err(format!("translate_to: unknown language '{t}'"));
             }
-            if def.key == "custom_image" {
+            if def.key == "custom_image" || def.key == "badge_image" {
                 return custom_image(&t);
             }
             if def.key == "button_url" {
@@ -429,6 +457,10 @@ impl Feature for Settings {
                 ctx.engine.config_changed();
                 Ok(json!(true))
             }
+            "save_look" => {
+                let s = |k: &str| args.get(k).and_then(|v| v.as_str()).unwrap_or("");
+                save_look(ctx, s("name"), s("text")).map(|p| json!(p))
+            }
             "set_collapsed" => {
                 let id = args.get("id").and_then(|k| k.as_str()).ok_or("missing id")?.trim().to_string();
                 let on = args.get("collapsed").and_then(|v| v.as_bool()).unwrap_or(true);
@@ -459,6 +491,24 @@ mod tests {
 
     fn n(key: &str, v: Value) -> Result<String, String> {
         normalize(def(key).unwrap(), &v)
+    }
+
+    #[test]
+    fn every_badge_can_be_chosen_and_has_its_picture() {
+        for (name, file) in crate::presence::BADGES {
+            assert_eq!(n("status_badge", json!(name)).as_deref(), Ok(*name));
+            assert!(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../public/badges").join(file).is_file(), "{file}");
+            assert!(crate::presence::badge_url(name).unwrap().len() <= 256);
+        }
+        assert_eq!(BADGE_NAMES.len(), crate::presence::BADGES.len() + 2);
+        assert!(n("badge_image", json!("C:\\x.png")).is_err() && n("status_badge", json!("cat")).is_err());
+    }
+
+    #[test]
+    fn a_look_is_saved_under_a_safe_name() {
+        assert_eq!(look_file("My gothic look"), "My gothic look.json");
+        assert_eq!(look_file("../../x: \"y\""), "x y.json");
+        assert_eq!(look_file("///"), "Statusify look.json");
     }
 
     #[test]

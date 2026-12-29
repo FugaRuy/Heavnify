@@ -1,6 +1,7 @@
 // Settings page (owner: shell agent). Port of the Python app's Settings page:
 // grouped cards, one control per row, everything saves as you change it.
-import { type Layout, DEFAULT_LAYOUT, DEFAULT_DETAILS, DEFAULT_STATE, layoutOf, layoutTemplates, previewCard } from "./settings_status";
+import { type Layout, DEFAULT_LAYOUT, DEFAULT_DETAILS, DEFAULT_STATE, DECORATIONS, SEPARATORS, layoutOf, layoutTemplates, previewCard, previewHeading } from "./settings_status";
+import { BADGES, LOOKS, type Look, type Values, isLook, lookFile, lookOf, pictureLink, pictureSites, readLook } from "./settings_look";
 import { FONTS, applyFont } from "./status_font";
 import { call, onSnapshot, player, position, seek, type Snapshot } from "../api";
 import { getPrefs, initTheme, onPrefs, refreshPrefs, setPrefs, type Prefs } from "./settings_theme";
@@ -229,6 +230,14 @@ async function setPref(key: string, v: unknown) {
   } catch (e) {
     await refreshPrefs();
     throw e;
+  }
+}
+/** Several at once: all of them or, if one is refused, none. */
+async function setMany(values: Values) {
+  try {
+    await call("settings", "set_many", { values });
+  } finally {
+    await refreshPrefs();
   }
 }
 const prefSwitch = (key: string) => sw(() => !!P()[key], (v) => setPref(key, v));
@@ -676,12 +685,11 @@ function build(): HTMLElement {
   const statusDetails = () => String(P().status_details_template ?? DEFAULT_DETAILS);
   const statusState = () => String(P().status_state_template ?? DEFAULT_STATE);
   const layout = () => layoutOf(statusDetails(), statusState());
-  const layoutSeg = (part: keyof Layout, options: [string, string][]) =>
-    seg(options, () => layout()?.[part] ?? "", async (k) => {
-      const t = layoutTemplates({ ...(layout() ?? DEFAULT_LAYOUT), [part]: k } as Layout);
-      await setPref("status_details_template", t.details);
-      await setPref("status_state_template", t.state);
-    }, true);
+  const setLayout = async (part: keyof Layout, k: string) => {
+    const t = layoutTemplates({ ...(layout() ?? DEFAULT_LAYOUT), [part]: k });
+    await setMany({ status_details_template: t.details, status_state_template: t.state });
+  };
+  const layoutSeg = (part: keyof Layout, options: [string, string][]) => seg(options, () => layout()?.[part] ?? "", (k) => setLayout(part, k), true);
   // The profile card as friends see it, with every setting below applied.
   const songNow = () => {
     const t = snap?.track;
@@ -705,103 +713,274 @@ function build(): HTMLElement {
     return kind === "custom" && P().button_url ? String(P().button_label || "") || null : null;
   };
   const fontOf = (key: string) => String(P()[key] || "normal");
-  const statusPreview = reg(h("div", "set-dc"), (el) => {
+  const badgeSrc = (badge: string, own: string) => (badge === "custom" ? own : BADGES.find((b) => b.id === badge)?.file.replace(/^/, "/badges/") ?? "");
+  const playerName = () => (place() === "Spotify" || !place() ? "Music" : String(place()));
+  /** The card with these settings; `pictures` = may it load the look's own? */
+  const drawCard = (el: HTMLElement, p: Record<string, any>, pictures: boolean) => {
     const uri = snap?.track?.uri || "";
+    const font = (key: string) => String(p[key] || "normal");
     const c = previewCard({
-      details: statusDetails(), state: statusState(), lyricFont: fontOf("status_font"), songFont: fontOf("status_song_font"),
-      wrap: !!P().wrap_lyrics, album: !!P().show_album,
+      details: String(p.status_details_template ?? DEFAULT_DETAILS), state: String(p.status_state_template ?? DEFAULT_STATE),
+      lyricFont: font("status_font"), songFont: font("status_song_font"), wrap: !!p.wrap_lyrics, album: !!p.show_album,
       play: P().listen_button && place() ? `Play on ${place()}` : null, second: secondButton(),
     }, songNow());
-    const key = JSON.stringify([c, snap?.track?.album_art, P().custom_image, uri]);
+    const head = previewHeading(String(p.status_name || "player"), String(p.status_name_text || ""), songNow(), playerName());
+    const own = pictures ? String(p.custom_image || "") : "";
+    const small = badgeSrc(String(p.status_badge || "off"), pictures ? String(p.badge_image || "") : "");
+    const key = JSON.stringify([c, head, small, own, snap?.track?.album_art, uri]);
     if (el.dataset.key === key) return;
     el.dataset.key = key;
     const cover = h("div", "art");
-    const art = String(P().custom_image || snap?.track?.album_art || "");
+    const art = own || String(snap?.track?.album_art || "");
     if (/^(https?|data):/.test(art)) cover.style.backgroundImage = `url(${JSON.stringify(art)})`;
+    if (/^(https?:|\/badges\/)/.test(small)) {
+      const badge = h("i", "badge");
+      badge.style.backgroundImage = `url(${JSON.stringify(small)})`;
+      cover.append(badge);
+    }
     el.replaceChildren(
-      h("div", "head", `Listening to ${place() === "Spotify" || !place() ? "Music" : place()}`),
+      h("div", "head", `Listening to ${head}`),
       h("div", "body", cover, h("div", "text", h("b", "", c.details), h("span", "", c.state), c.third ? h("span", "", c.third) : null, h("div", "bar", h("i")))),
-      c.buttons.length ? h("div", "btns", ...c.buttons.map((b) => h("span", "", b))) : null as unknown as Node,
+      ...(c.buttons.length ? [h("div", "btns", ...c.buttons.map((b) => h("span", "", b)))] : []),
     );
+  };
+  const statusPreview = reg(h("div", "set-dc"), (el) => drawCard(el, P(), true));
+  /** A grid of samples, one of them chosen. */
+  const pickGrid = <T,>(label: string, items: T[], name: (t: T) => string, sample: (t: T) => Child, isOn: (t: T) => boolean, choose: (t: T) => Promise<unknown>, small = false) => {
+    const grid = h("div", `set-fonts${small ? " small" : ""}`);
+    grid.setAttribute("role", "radiogroup");
+    grid.setAttribute("aria-label", label);
+    for (const item of items) {
+      const b = h("button", "set-font", h("span", "sample", sample(item)), h("span", "name", name(item)));
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-label", name(item));
+      b.addEventListener("click", () => void choose(item).then(syncAll, fail));
+      grid.append(reg(b, (el) => {
+        const on = isOn(item);
+        el.classList.toggle("on", on);
+        el.setAttribute("aria-checked", String(on));
+      }));
+    }
+    return grid;
+  };
+  const badgeImg = (file: string) => {
+    const i = h("img", "set-badge");
+    i.src = `/badges/${file}`;
+    i.alt = "";
+    return i;
+  };
+
+  // Looks: everything at once, and the way back.
+  let before: Values | null = null;
+  const useLook = async (look: Look) => {
+    const was = lookOf(P());
+    await setMany(look.settings);
+    before = was;
+    toast(`${look.name} is on.`);
+  };
+  const lookGrid = pickGrid("Ready-made looks", LOOKS, (l) => l.name, (l) => {
+    const c = previewCard({ details: "{title}", state: String(l.settings.status_state_template), lyricFont: String(l.settings.status_font), songFont: "normal", wrap: false, album: false, play: null, second: null },
+      { title: "Song", artist: "", album: "", lyric: "Sing" });
+    const badge = BADGES.find((b) => b.id === l.settings.status_badge);
+    return h("span", "set-look", badge ? badgeImg(badge.file) : null, c.state);
+  }, (l) => isLook(P(), l), useLook);
+  const undoLook = reg(btn("Undo", () => {
+    const old = before;
+    if (!old) return;
+    before = null;
+    void setMany(old).then(() => { toast("Your look from before is back."); syncAll(); }, fail);
+  }, "ghost"), (b) => (b.hidden = !before));
+  const askName = (title: string, action: string, run: (name: string) => Promise<boolean | void>) => {
+    const name = h("input", "set-input wide");
+    name.type = "text";
+    name.maxLength = 60;
+    name.placeholder = "My look";
+    dialog(title, [h("p", "set-dialog-text", "Give it a name:"), name, h("p", "set-dialog-text small", "Only the look goes in: fonts, symbols, layout, your texts and picture links. Not your buttons, history or Application ID.")],
+      [{ text: "Cancel", kind: "ghost" }, { text: action, kind: "primary", run: () => run(name.value) }]);
+  };
+  const saveLook = () => askName("Save your look", "Save…", async (name) => {
+    try {
+      const file = await call<string | null>("settings", "save_look", { name: name.trim() || "My look", text: lookFile(name, P()) });
+      if (!file) return false;
+      toast(`Saved as ${file}. Send it to a friend.`);
+    } catch (e) {
+      fail(e);
+      return false;
+    }
   });
-  // Fonts: each card is its own sample. One grid, for the text picked above it.
-  let fontFor = "status_font";
+  const copyLook = () => askName("Copy your look", "Copy", async (name) => {
+    try {
+      await navigator.clipboard.writeText(lookFile(name, P()));
+      toast("Copied. Paste it anywhere to share it.");
+    } catch {
+      toast("Couldn't copy. Use Save to file instead.", true);
+      return false;
+    }
+  });
+  /** Someone else's look is shown before it is used, without loading its pictures. */
+  const offerLook = (text: string) => {
+    const look = readLook(text);
+    const cardEl = h("div", "set-dc");
+    drawCard(cardEl, { ...P(), custom_image: "", ...look.settings }, false);
+    const sites = pictureSites(look.settings);
+    dialog(`Use "${look.name}"?`, [
+      cardEl,
+      h("p", "set-dialog-text small", sites.length ? `It also uses a picture from ${sites.join(" and ")}, which shows once you use it.` : "This replaces your look. Undo brings yours back."),
+    ], [{ text: "Cancel", kind: "ghost" }, {
+      text: "Use it", kind: "primary",
+      run: async () => {
+        try {
+          await useLook(look);
+          syncAll();
+        } catch (e) {
+          fail(e);
+          return false;
+        }
+      },
+    }]);
+  };
+  const lookPicker = h("input");
+  lookPicker.type = "file";
+  lookPicker.accept = ".json,application/json";
+  lookPicker.hidden = true;
+  lookPicker.addEventListener("change", async () => {
+    const f = lookPicker.files?.[0];
+    lookPicker.value = "";
+    if (!f) return;
+    try {
+      if (f.size > 64 * 1024) throw new Error("That file is too big to be a Statusify look.");
+      offerLook(await f.text());
+    } catch (e) {
+      fail(e);
+    }
+  });
+  const pasteLook = () => {
+    const box = h("textarea", "set-input set-look-text");
+    box.placeholder = "Paste the text of a look here";
+    box.spellcheck = false;
+    const err = h("div", "set-dialog-err");
+    dialog("Paste a look", [box, err], [{ text: "Cancel", kind: "ghost" }, {
+      text: "Look at it", kind: "primary",
+      run: () => {
+        try {
+          offerLook(box.value);
+        } catch (e) {
+          err.textContent = String((e as Error).message);
+          return false;
+        }
+      },
+    }]);
+    box.focus();
+  };
+
+  // Font and symbols: one pair of grids, for the text picked above them.
+  let styleFor = "lyrics";
+  const fontKey = () => (styleFor === "lyrics" ? "status_font" : "status_song_font");
+  const styleKey = (): keyof Layout => (styleFor === "lyrics" ? "lyricStyle" : "songStyle");
   const fontNames = () => {
     const name = (key: string) => FONTS.find((f) => f.id === fontOf(key))?.name ?? "Normal";
-    return `Lyrics: ${name("status_font")}. Song and artist: ${name("status_song_font")}.`;
+    return `Fonts now: ${name("status_font")} for the lyrics, ${name("status_song_font")} for the song and artist.`;
   };
-  const fontGrid = h("div", "set-fonts");
-  fontGrid.setAttribute("role", "radiogroup");
-  fontGrid.setAttribute("aria-label", "Font");
-  for (const f of FONTS) {
-    const b = h("button", "set-font", h("span", "sample", applyFont(f.id, "Sing it")), h("span", "name", f.name));
-    b.setAttribute("role", "radio");
-    b.setAttribute("aria-label", f.name);
-    b.addEventListener("click", () => void setPref(fontFor, f.id).then(syncAll, fail));
-    fontGrid.append(reg(b, (el) => {
-      const on = fontOf(fontFor) === f.id;
-      el.classList.toggle("on", on);
-      el.setAttribute("aria-checked", String(on));
-    }));
-  }
+  const fontGrid = pickGrid("Font", FONTS, (f) => f.name, (f) => applyFont(f.id, "Sing it"), (f) => fontOf(fontKey()) === f.id, (f) => setPref(fontKey(), f.id));
+  const symbolGrid = pickGrid("Symbols", DECORATIONS, (d) => d.name, (d) => `${d.before}la la${d.after}`, (d) => layout()?.[styleKey()] === d.id, (d) => setLayout(styleKey(), d.id), true);
+  const badgeItems = [{ id: "off", name: "None", file: "" }, ...BADGES, { id: "custom", name: "My own", file: "" }];
+  const badgeGrid = pickGrid("Badge", badgeItems, (b) => b.name, (b) => (b.file ? badgeImg(b.file) : h("span", "set-badge none", b.id === "off" ? "–" : "+")),
+    (b) => String(P().status_badge || "off") === b.id, (b) => setPref("status_badge", b.id), true);
   const hideUnless = (c: HTMLElement, from: number, count: number, show: () => boolean) => {
     for (const row of ([...c.children] as HTMLElement[]).slice(from, from + count)) reg(row, (el) => (el.hidden = !show()));
   };
-  const lookRows: Row[] = [
-    { full: statusPreview },
-    { title: "Fonts", desc: "The lyrics and the song can each have their own. Works for a-z letters. Discord has no real fonts, so these are special letters: a few old phones show them as boxes, and screen readers can't read them." },
-    { title: "Choose a font for", desc: fontNames },
-    { full: seg([["Lyrics", "status_font"], ["Song and artist", "status_song_font"]], () => fontFor, (k) => { fontFor = k; }, true) },
+  // A picture link: loaded here too, so one that isn't a picture shows at once.
+  const pictureField = (key: string) => {
+    let note = "";
+    let url = "";
+    const picture = h("img", "set-picture");
+    picture.alt = "";
+    picture.hidden = true;
+    picture.addEventListener("load", () => {
+      note = /(cdn|media)\.discordapp\.(com|net)\/(ephemeral-)?attachments\//.test(url) ? "Links to pictures sent in Discord chats stop working after a day. Use another site." : "";
+      picture.hidden = false;
+      syncAll();
+    });
+    picture.addEventListener("error", () => {
+      note = "Couldn't load a picture from that link. Right-click the picture or GIF on its website, choose \"Copy image address\" and paste that.";
+      syncAll();
+    });
+    reg(picture, (el) => {
+      const now = String(P()[key] ?? "");
+      if (now === url) return;
+      url = now;
+      note = "";
+      el.hidden = true;
+      if (/^https?:/.test(url)) el.src = url;
+      else el.removeAttribute("src");
+    });
+    return { note: () => note, ctl: group(picture, field(() => String(P()[key] ?? ""), (v) => setPref(key, pictureLink(v)), "wide", "https://…")) };
+  };
+  const ownPicture = pictureField("custom_image");
+  const lookCard = card([
+    { title: "Ready-made looks", desc: "One click sets the fonts, symbols, layout and badge. Change anything you like after that.", ctl: undoLook },
+    { full: lookGrid },
+    { title: "Share your look", desc: "As a small file or as text.", ctl: group(btn("Save to file…", saveLook), btn("Copy…", copyLook)) },
+    { title: "Use someone's look", desc: "You see it before it changes anything.", ctl: group(btn("Open file…", () => lookPicker.click()), btn("Paste…", pasteLook), lookPicker) },
+  ]);
+  const styleCard = card([
+    { title: "Fonts and symbols for", desc: fontNames },
+    { full: seg([["Lyrics", "lyrics"], ["Song and artist", "song"]], () => styleFor, (k) => { styleFor = k; }, true) },
     { full: fontGrid },
+    { title: "Symbols" },
+    { full: symbolGrid },
+    { full: h("p", "set-hint", "Fonts work for a-z letters. Discord has no real fonts, so these are special letters: a few old phones show them as boxes, and screen readers can't read them.") },
+  ]);
+  const layoutCard = card([
     { title: "Comes first" },
     { full: layoutSeg("first", [["Song", "title"], ["Artist", "artist"]]) },
+    { title: "Between song and artist" },
+    { full: layoutSeg("between", SEPARATORS) },
     { title: "Lyric position" },
     { full: layoutSeg("lyric", [["Below the song", "below"], ["Above the song", "above"]]) },
-    { title: "Lyric style" },
-    { full: layoutSeg("style", [["Plain", "plain"], ["♪ Note", "note"], ["“Quotes”", "quote"]]) },
-    {
-      title: "Your own text",
-      desc: "Write the two lines yourself with {title}, {artist}, {album} and {lyric}.",
-      note: () => (layout() ? "" : "You use your own text now. Picking a layout above replaces it."),
-    },
-    { title: "First line", ctl: field(statusDetails, (v) => setPref("status_details_template", v), "wide", DEFAULT_DETAILS) },
-    { title: "Second line", ctl: field(statusState, (v) => setPref("status_state_template", v), "wide", DEFAULT_STATE) },
     { title: "Show every artist", desc: "Name everyone on the song, not only the first artist.", ctl: prefSwitch("all_artists") },
     { title: "Long lyrics on two lines", desc: "Discord cuts long text off with \"…\". The rest of the lyric goes where the album name is.", ctl: prefSwitch("wrap_lyrics") },
     { title: "Show the album name", desc: "On the last line of your status, when no lyric needs it. Turn it off if you keep mistaking it for a lyric.", ctl: prefSwitch("show_album") },
+    {
+      title: "Write it yourself",
+      desc: "You don't need this: the buttons above fill it in. {title}, {artist}, {album} and {lyric} are replaced.",
+      note: () => (layout() ? "" : "You use your own text now. Picking a layout or symbols above replaces it."),
+    },
+    { title: "First line", ctl: field(statusDetails, (v) => setPref("status_details_template", v), "wide", DEFAULT_DETAILS) },
+    { title: "Second line", ctl: field(statusState, (v) => setPref("status_state_template", v), "wide", DEFAULT_STATE) },
+  ]);
+  const topRows: Row[] = [
+    { title: "\"Listening to …\"", desc: "What the top of the card says. The player's name is what Discord shows by itself." },
+    { full: seg([["Player", "player"], ["Artist", "artist"], ["Song", "song"], ["My own", "custom"]], () => String(P().status_name || "player"), (k) => setPref("status_name", k), true) },
+    { title: "Your text", desc: "Comes after \"Listening to\".", ctl: field(() => String(P().status_name_text ?? ""), (v) => setPref("status_name_text", v), "wide", "my sad playlist") },
+  ];
+  const topCard = card(topRows);
+  hideUnless(topCard, 2, 1, () => P().status_name === "custom");
+  const ownBadge = pictureField("badge_image");
+  const pictures = card([
+    { title: "Badge", desc: "A small round picture in the corner of the cover." },
+    { full: badgeGrid },
+    { title: "Badge link", desc: "A picture or GIF from the web.", note: ownBadge.note, ctl: ownBadge.ctl },
+    {
+      title: "Your own picture or GIF",
+      desc: "Shown instead of the album cover, for every song. Paste a link to it; leave it empty for the covers.",
+      note: ownPicture.note,
+      ctl: ownPicture.ctl,
+    },
+  ]);
+  hideUnless(pictures, 2, 1, () => P().status_badge === "custom");
+  const buttonRows: Row[] = [
     { title: "Play button", desc: "Friends can open the song from your profile. Discord hides your buttons from you, but your friends see them.", ctl: prefSwitch("listen_button") },
     { title: "Second button", desc: "\"Get Statusify\" helps other people find the app. You can also use your own text and link." },
     { full: seg([["Get Statusify", "statusify"], ["My own", "custom"], ["Off", "off"]], () => String(P().second_button || "statusify"), (k) => setPref("second_button", k), true) },
     { title: "Button text", desc: "Up to 32 characters.", ctl: field(() => String(P().button_label ?? ""), (v) => setPref("button_label", v), "wide", "My playlist") },
     { title: "Button link", note: () => (P().button_label && P().button_url ? "" : "The button shows up once it has a text and a link."), ctl: field(() => String(P().button_url ?? ""), (v) => setPref("button_url", v), "wide", "https://…") },
   ];
-  const look = card(lookRows);
-  hideUnless(look, lookRows.length - 2, 2, () => P().second_button === "custom");
+  const buttonCard = card(buttonRows);
+  hideUnless(buttonCard, 3, 2, () => P().second_button === "custom");
+  // The preview stays in sight while everything below it is tried out.
+  const look = h("div", "set-card-wrap", h("div", "set-dc-stick", statusPreview), lookCard, styleCard, layoutCard, topCard, pictures, buttonCard);
   const appIdBtn = reg(btn("Add…", () => appIdDialog(false)), (b) => (b.textContent = shell.app_id_set ? "Change…" : "Add…"));
-  // Your own picture: load it here too, so a link that isn't one shows at once.
-  let pictureNote = "";
-  let pictureUrl = "";
-  const picture = h("img", "set-picture");
-  picture.alt = "";
-  picture.addEventListener("load", () => {
-    pictureNote = /(cdn|media)\.discordapp\.(com|net)\/(ephemeral-)?attachments\//.test(pictureUrl) ? "Links to pictures sent in Discord chats stop working after a day. Use another site." : "";
-    picture.hidden = false;
-    syncAll();
-  });
-  picture.addEventListener("error", () => {
-    pictureNote = "Couldn't load a picture from that link. It has to lead to the picture itself, not to a page with it.";
-    syncAll();
-  });
-  reg(picture, (el) => {
-    const url = String(P().custom_image ?? "");
-    if (url === pictureUrl) return;
-    pictureUrl = url;
-    pictureNote = "";
-    el.hidden = true;
-    if (/^https?:/.test(url)) el.src = url;
-    else el.removeAttribute("src");
-  });
-  picture.hidden = true;
   const discord = card([
     {
       title: "Application ID",
@@ -821,12 +1000,6 @@ function build(): HTMLElement {
     { title: "Link the song to Spotify", desc: "Clicking the title opens the track.", ctl: prefSwitch("link_track") },
     { title: "Hide swear words", desc: "Your status shows f*** instead, in lyrics, song titles and names. \"Only slurs\" hides words that insult a group of people and leaves normal swearing. English words only. The lyrics in Statusify itself stay as they are." },
     { full: seg([["Off", "false"], ["Only slurs", "slurs"], ["All", "true"]], () => String(P().censor_swears || "false"), (k) => setPref("censor_swears", k), true) },
-    {
-      title: "Your own picture",
-      desc: "Shown on Discord instead of the album cover, for every song. Paste a link to a picture; leave it empty for the covers.",
-      note: () => pictureNote,
-      ctl: group(picture, field(() => String(P().custom_image ?? ""), (v) => setPref("custom_image", v), "wide", "https://…")),
-    },
     { title: "Instrumental text", desc: "Shown on Discord between sung lines.", ctl: field(() => String(P().instrumental_text ?? ""), (v) => setPref("instrumental_text", v), "wide") },
     { title: "App profiles", desc: "Save several Discord App IDs and switch between them." },
     { full: list },

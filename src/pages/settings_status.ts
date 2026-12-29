@@ -10,25 +10,73 @@ export const DEFAULT_STATE = "{lyric}";
 
 export type StatusVars = { title: string; artist: string; album: string; lyric: string };
 
-/** A layout is three choices that go together in any way. */
-export type Layout = { first: "title" | "artist"; lyric: "below" | "above"; style: "plain" | "note" | "quote" };
+/** Something around a line. presence.rs `lyric_frame` allows 6 characters. */
+export type Decoration = { id: string; name: string; before: string; after: string };
+const around = (id: string, name: string, before: string, after = ""): Decoration => ({ id, name, before, after });
+export const DECORATIONS: Decoration[] = [
+  around("plain", "None", ""),
+  around("note", "Note", "♪ "),
+  around("quote", "Quotes", "“", "”"),
+  around("stars", "Stars", "✦ ", " ✦"),
+  around("moon", "Moons", "☾ ", " ☽"),
+  around("hearts", "Hearts", "♡ ", " ♡"),
+  around("waves", "Waves", "~ ", " ~"),
+  around("arrows", "Arrows", "» ", " «"),
+  around("corners", "Corners", "『", "』"),
+  around("notes", "Music", "🎶 ", " 🎶"),
+  around("mic", "Microphone", "🎤 "),
+  around("headphones", "Headphones", "🎧 "),
+  around("fire", "Fire", "🔥 ", " 🔥"),
+  around("blackheart", "Black hearts", "🖤 ", " 🖤"),
+  around("broken", "Broken hearts", "💔 ", " 💔"),
+  around("sparkles", "Sparkles", "✨ ", " ✨"),
+];
+export const SEPARATORS: [text: string, id: string][] = [["—", "dash"], ["·", "dot"], ["|", "bar"], ["/", "slash"], ["✦", "star"], ["♡", "heart"]];
+
+/** A layout is choices that go together in any way. */
+export type Layout = { first: string; lyric: string; between: string; lyricStyle: string; songStyle: string };
 /** What Statusify has always shown. */
-export const DEFAULT_LAYOUT: Layout = { first: "title", lyric: "below", style: "plain" };
-const STYLES: Record<Layout["style"], string> = { plain: DEFAULT_STATE, note: "♪ {lyric}", quote: "“{lyric}”" };
+export const DEFAULT_LAYOUT: Layout = { first: "title", lyric: "below", between: "dash", lyricStyle: "plain", songStyle: "plain" };
+
+const decorate = (id: string, text: string) => {
+  const d = DECORATIONS.find((x) => x.id === id) ?? DECORATIONS[0];
+  return d.before + text + d.after;
+};
 
 export function layoutTemplates(l: Layout): { details: string; state: string } {
-  const song = l.first === "artist" ? "{artist} — {title}" : DEFAULT_DETAILS;
-  const lyric = STYLES[l.style];
+  const mid = ` ${SEPARATORS.find((s) => s[1] === l.between)?.[0] ?? "—"} `;
+  const song = decorate(l.songStyle, l.first === "artist" ? `{artist}${mid}{title}` : `{title}${mid}{artist}`);
+  const lyric = decorate(l.lyricStyle, "{lyric}");
   return l.lyric === "above" ? { details: lyric, state: song } : { details: song, state: lyric };
 }
 
-export const LAYOUTS: Layout[] = (["title", "artist"] as const).flatMap((first) =>
-  (["below", "above"] as const).flatMap((lyric) => (["plain", "note", "quote"] as const).map((style) => ({ first, lyric, style }))));
+/** What a line made by layoutTemplates was made of; null for anything else. */
+function readLine(line: string): Partial<Layout> | null {
+  for (const d of DECORATIONS) {
+    if (!line.startsWith(d.before) || !line.endsWith(d.after)) continue;
+    const inner = line.slice(d.before.length, line.length - d.after.length);
+    if (inner === "{lyric}") return { lyricStyle: d.id };
+    for (const [text, between] of SEPARATORS) {
+      if (inner === `{title} ${text} {artist}`) return { songStyle: d.id, between, first: "title" };
+      if (inner === `{artist} ${text} {title}`) return { songStyle: d.id, between, first: "artist" };
+    }
+  }
+  return null;
+}
 
 /** The choices these two templates are, or null for the user's own text. */
 export function layoutOf(details: string, state: string): Layout | null {
-  const [d, s] = [details.trim() || DEFAULT_DETAILS, state.trim() || DEFAULT_STATE];
-  return LAYOUTS.find((l) => { const t = layoutTemplates(l); return t.details === d && t.state === s; }) ?? null;
+  const d = readLine(details.trim() || DEFAULT_DETAILS);
+  const s = readLine(state.trim() || DEFAULT_STATE);
+  if (!d || !s || !!d.lyricStyle === !!s.lyricStyle) return null;
+  return { ...DEFAULT_LAYOUT, ...d, ...s, lyric: d.lyricStyle ? "above" : "below" };
+}
+
+/** What follows "Listening to": presence.rs `heading`. `player` = nothing chosen. */
+export function previewHeading(kind: string, text: string, v: StatusVars, player: string): string {
+  const template = kind === "artist" ? "{artist}" : kind === "song" ? "{title}" : kind === "custom" ? text : "";
+  const own = cut(renderTemplate(template, { ...v, lyric: "" }).trim(), MAX);
+  return [...own].length >= 2 ? own : player;
 }
 
 /** {title}, {artist}, {album} and {lyric} are filled in; anything else stays as typed. */

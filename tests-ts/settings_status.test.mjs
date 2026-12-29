@@ -25,20 +25,33 @@ test("the preview falls back the way the status does", () => {
 
 test("the layout choices go together in any way and are recognised again", () => {
   const seen = new Set();
-  for (const l of S.LAYOUTS) {
-    const t = S.layoutTemplates(l);
-    seen.add(t.details + "|" + t.state);
-    assert.deepEqual(S.layoutOf(t.details, t.state), l);
-  }
-  assert.equal(seen.size, 12);
-  assert.deepEqual(S.layoutTemplates({ first: "artist", lyric: "below", style: "quote" }), { details: "{artist} — {title}", state: "“{lyric}”" });
-  assert.deepEqual(S.layoutTemplates({ first: "artist", lyric: "above", style: "note" }), { details: "♪ {lyric}", state: "{artist} — {title}" });
+  let n = 0;
+  for (const first of ["title", "artist"]) for (const lyric of ["below", "above"]) for (const [, between] of S.SEPARATORS)
+    for (const a of S.DECORATIONS) for (const b of S.DECORATIONS) {
+      const l = { first, lyric, between, lyricStyle: a.id, songStyle: b.id };
+      const t = S.layoutTemplates(l);
+      n++;
+      seen.add(t.details + "\n" + t.state);
+      assert.deepEqual(S.layoutOf(t.details, t.state), l);
+    }
+  assert.equal(seen.size, n, "no two choices look the same");
+  const some = { ...S.DEFAULT_LAYOUT, first: "artist", lyricStyle: "quote" };
+  assert.deepEqual(S.layoutTemplates(some), { details: "{artist} — {title}", state: "“{lyric}”" });
   assert.deepEqual(S.layoutOf("", ""), S.DEFAULT_LAYOUT, "blank means the default");
-  assert.equal(S.layoutOf("{title}", "{lyric} !"), null);
+  for (const [d, s] of [["{title}", "{lyric} !"], ["{lyric}", "{lyric}"], ["{title} — {artist}", "{title} — {artist}"]]) assert.equal(S.layoutOf(d, s), null);
+});
+
+test("symbols are short enough to go on to a second line", () => {
+  for (const d of S.DECORATIONS) assert.ok([...d.before, ...d.after].length <= 6 && d.name, d.id);
+});
+
+test("the heading says what was chosen", () => {
+  const head = (kind, text = "") => S.previewHeading(kind, text, song, "Music");
+  assert.deepEqual([head("player"), head("artist"), head("song"), head("custom", "my sad {artist} list"), head("custom", " ")], ["Music", "Lil Peep", "GODS", "my sad Lil Peep list", "Music"]);
 });
 
 test("quotes go around a lyric on two lines, and never around nothing", () => {
-  const t = S.layoutTemplates({ first: "title", lyric: "below", style: "quote" });
+  const t = S.layoutTemplates({ ...S.DEFAULT_LAYOUT, lyricStyle: "quote" });
   const c = S.previewCard({ ...look, ...t }, { ...song, lyric: "Walking all the way across the frozen river tonight" });
   assert.ok(c.state.startsWith("“Walking") && !c.state.endsWith("”") && c.third.endsWith("tonight”"), JSON.stringify(c));
   assert.equal(S.previewCard({ ...look, ...t }, song).state, "“I'm a god”");

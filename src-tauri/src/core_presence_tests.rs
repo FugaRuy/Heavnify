@@ -1246,6 +1246,26 @@ fn stress_run(seed: u64) {
 }
 
 #[test]
+fn the_heading_and_the_badge_are_the_users_choice() {
+    let act = |heading: &str, badge: &str, uri: &str, title: &str| {
+        let set = Settings { heading: heading.into(), badge: badge.into(), ..Default::default() };
+        activity(&ActivityInput { title, artist: "Tyler, The Creator", album: "", art: "", uri, link: "", lines: &["la la".to_string()], timing: None }, &set, 0)
+    };
+    let a = act("", "", "spotify:track:x", "Analog");
+    assert!(a.get("name").is_none() && a["assets"].get("small_image").is_none(), "nothing asked for, nothing changed");
+    assert_eq!(act("", "", "ytmusic:track:x", "Analog")["name"], "YouTube Music");
+    assert_eq!(act("{artist}", "", "ytmusic:track:x", "Analog")["name"], "Tyler, The Creator");
+    assert_eq!(act("{title}", "", "spotify:track:x", "Analog")["name"], "Analog");
+    assert_eq!(act("the voices, {title}", "", "", "Analog")["name"], "the voices, Analog");
+    // Discord refuses a status with a name of one letter, or a very long one.
+    assert!(act("{title}", "", "", "X").get("name").is_none());
+    assert!(act("{lyric}", "", "", "X").get("name").is_none(), "never the lyric: it would change all the time");
+    assert_eq!(act("{title}", "", "", &"la ".repeat(90))["name"].as_str().unwrap().len(), 128);
+    let url = badge_url("vinyl").unwrap();
+    assert_eq!(act("", &url, "", "Analog")["assets"]["small_image"], json!(url));
+}
+
+#[test]
 fn a_picture_of_your_own_replaces_every_cover() {
     let art = |custom: &str, art: &str| {
         let set = Settings { custom_image: custom.into(), ..Default::default() };

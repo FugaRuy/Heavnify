@@ -37,7 +37,13 @@ Version 3 is a rewrite in Rust and [Tauri](https://tauri.app). It replaces the P
 
 **Fonts for your status.** Pick from ten: bold, script, gothic, typewriter, bubbles and more, with one font for the lyrics and another for the song and artist if you like. The new **Settings → Status look** shows your Discord card as you change it.
 
-**Layouts you can combine.** Song or artist first, the lyric below or above the song, and plain, with a note or in quotes: pick each one separately.
+**Ready-made looks, and your own to share.** One click sets the fonts, symbols, layout and badge. Save your look as a small file or copy it as text, and a friend can use it: they see it before anything changes.
+
+**Symbols and layouts by button.** Stars, moons, hearts, quotes and more around the lyric or the song, song or artist first, the lyric below or above. No typing needed.
+
+**"Listening to …" what you like.** The top of the card can say the artist, the song or your own text.
+
+**A badge on the cover.** A spinning vinyl, an equalizer, a cassette, a broken heart and more, or your own picture or GIF.
 
 **A second button.** Under your status, next to *Play on Spotify*, friends now see *Get Statusify*. You can put your own text and link there, or turn it off, in **Settings → Status look**.
 
@@ -64,6 +70,7 @@ Notes for earlier versions are on the [Releases page](https://github.com/KurepaB
 **Presence and lyrics**
 - 🎤 **Synced lyrics on your Discord status.** The current line is the status text of a *Listening* activity. Discord accepts only five updates every 20 seconds, so Statusify plans the updates a few seconds ahead from the lyric sheet and packs lines together before a fast passage instead of running out in the middle of one.
 - 🔤 **Fonts.** Ten styles, separately for the lyrics and for the song and artist, with a live preview of your Discord card (**Settings → Status look**). They are special Unicode letters, because Discord has no real fonts: they work for a-z, a few old phones show boxes, and screen readers can't read them.
+- 🎨 **Looks.** Ready-made ones, symbols around the lines, a badge on the cover, your own "Listening to" text and your own picture or GIF. Share the whole look as a file or as text (**Settings → Status look**).
 - 🔗 **Title linked to Spotify** and two optional buttons, *Play on Spotify* and one of your choice (Discord hides them from you, your friends see them), every artist on the song, the album cover as the activity image and the album as its hover text.
 - 🎵 **Spotify, YouTube Music and more.** YouTube Music works through the free Pear Desktop or YouTube Music Desktop App; see [YouTube Music](#youtube-music). [Riff](https://github.com/rootscripts/riff) has its own switch, and other music players work through the system's media controls (**Without Spicetify → Any music player**).
 - 🖼️ **Your own picture** instead of the album cover, from a link (**Settings → Discord → Your own picture**).

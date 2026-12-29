@@ -109,6 +109,11 @@ pub struct Settings {
     /// Shown instead of every album cover: a link, or the name of a picture
     /// uploaded to the Discord application. "" = the cover.
     pub custom_image: String,
+    /// What follows "Listening to" (a template without the lyric); "" = the
+    /// player's or the application's own name.
+    pub heading: String,
+    /// The small picture in the corner of the cover: a link, or "" for none.
+    pub badge: String,
     /// A lyric too long for one line of the card goes on where the album is.
     pub wrap_lyrics: bool,
     /// The album name on the card's third line, when no lyric needs it.
@@ -192,6 +197,8 @@ impl Default for Settings {
             lyric_font: Font::Normal,
             song_font: Font::Normal,
             custom_image: String::new(),
+            heading: String::new(),
+            badge: String::new(),
             wrap_lyrics: true,
             show_album: true,
             censor_swears: Hide::Nothing,
@@ -220,6 +227,16 @@ impl Settings {
             s.lyric_font = Font::named(&c.get_or("preferences", "status_font", ""));
             s.song_font = Font::named(&c.get_or("preferences", "status_song_font", ""));
             s.custom_image = c.get_or("preferences", "custom_image", "").trim().to_string();
+            s.heading = match c.get_or("preferences", "status_name", "").trim() {
+                "artist" => "{artist}".into(),
+                "song" => "{title}".into(),
+                "custom" => c.get_or("preferences", "status_name_text", "").trim().to_string(),
+                _ => String::new(),
+            };
+            s.badge = match c.get_or("preferences", "status_badge", "").trim() {
+                "custom" => c.get_or("preferences", "badge_image", "").trim().to_string(),
+                name => badge_url(name).unwrap_or_default(),
+            };
             s.wrap_lyrics = c.get_bool("preferences", "wrap_lyrics", true);
             s.show_album = c.get_bool("preferences", "show_album", true);
             s.censor_swears = Hide::read(&c);
@@ -256,6 +273,19 @@ impl Settings {
             (true, false) => (room / 2).max(32),
         }
     }
+}
+
+/// The badges that come with Statusify (scripts/badges.py draws them) and
+/// their files in public/badges. Discord loads them from the repository, from
+/// the commit that added them, so they stay the same for a shared look.
+pub const BADGES: &[(&str, &str)] = &[
+    ("vinyl", "vinyl.gif"), ("equalizer", "equalizer.gif"), ("cassette", "cassette.png"), ("headphones", "headphones.png"), ("note", "note.png"),
+    ("heart", "heart.png"), ("brokenheart", "brokenheart.png"), ("star", "star.png"), ("moon", "moon.png"), ("flame", "flame.png"),
+];
+const BADGE_BASE: &str = "https://raw.githubusercontent.com/KurepaBoss/Statusify/1a690b729f3a9496ebdbc2cea022eef57a6f8239/public/badges/";
+
+pub fn badge_url(name: &str) -> Option<String> {
+    BADGES.iter().find(|(n, _)| *n == name).map(|(_, file)| format!("{BADGE_BASE}{file}"))
 }
 
 /// The user's own button; None until it has both a text and a link.
@@ -391,6 +421,9 @@ pub fn activity(a: &ActivityInput, s: &Settings, now_ms: i64) -> Value {
         "status_display_type": if s.status_shows_song { STATUS_DISPLAY_DETAILS } else { STATUS_DISPLAY_NAME },
         "assets": {"large_image": picture},
     });
+    if !s.badge.is_empty() {
+        act["assets"]["small_image"] = json!(s.badge);
+    }
     if s.show_album {
         act["assets"]["large_text"] = json!(fit(song_font.apply(&hover), &hover));
     }
@@ -440,6 +473,11 @@ pub fn activity(a: &ActivityInput, s: &Settings, now_ms: i64) -> Value {
         act["name"] = json!("YouTube Music");
     } else if page.as_deref().and_then(place) == Some("SoundCloud") {
         act["name"] = json!("SoundCloud");
+    }
+    let own = render_template(&s.heading, &TemplateVars { title: a.title, artist: a.artist, album: a.album, lyric: "" });
+    let own = cut_units(own.trim(), MAX_STATE);
+    if own.chars().count() >= 2 {
+        act["name"] = json!(own);
     }
     // Milliseconds: whole seconds let the progress bar drift up to 1 s.
     if let Some((pos, dur)) = a.timing {

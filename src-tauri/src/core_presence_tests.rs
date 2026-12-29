@@ -1571,3 +1571,17 @@ fn a_font_that_counts_twice_gets_shorter_updates() {
         assert!(st.iter().all(|x| !x.contains("abc")), "never falls back to plain letters: {st:?}");
     }
 }
+
+#[test]
+fn a_long_line_on_one_line_keeps_its_font_and_is_cut() {
+    let words = "Don't come at the youth, send you back to where you came from, and then some more words after";
+    let s = snap("spotify:track:long", sheet(&[(0, words)]), 60000);
+    for state_template in ["{lyric}", "♪ {lyric}"] {
+        let set = Settings { lyric_font: Font::Serif, wrap_lyrics: false, show_album: false, state_template: state_template.into(), ..Default::default() };
+        let a = build_activity(&s, &[words.to_string()], true, &set, BASE_MS);
+        let t = a["state"].as_str().unwrap();
+        assert!(crate::font::units(t) <= 128 && t.ends_with('…'), "{t}");
+        assert!(t.contains(&Font::Serif.apply("Don't come at the youth")), "{t}");
+        assert!(a["assets"].get("large_text").is_none(), "no second lyric line: {a}");
+    }
+}

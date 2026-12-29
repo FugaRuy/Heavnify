@@ -122,6 +122,25 @@ fn no_lyrics_is_one_title_publish() {
     assert_eq!(shown_for(&p[0]), vec![TITLE.to_string()]);
 }
 
+#[test]
+fn a_line_too_long_for_the_font_still_goes_out() {
+    let long = "abcdefghi ".repeat(9);
+    let units = build_units(&sheet(&[(0, long.trim()), (5000, "b")]), 10000, &[]);
+    let lim = Limits { font: crate::font::Font::Serif, card: Some(30), ..Default::default() };
+    let p = plan(&units, 0.0, &[], &[], 0.0, lim);
+    assert_eq!(p[0].lines, vec![long.trim().to_string()]);
+}
+
+#[test]
+fn a_double_font_is_measured_letter_by_letter() {
+    // 71 characters, but 125 units in the font: the spaces count once.
+    let (a, b) = ("aaa bbb ccc ddd eee fff ggg hhh iii", "jjj kkk lll mmm nnn ooo ppp qq rr s");
+    let units = build_units(&sheet(&[(0, a), (1000, b), (2000, "")]), 40000, &[]);
+    let hist = [-19500.0, -100.0, -90.0, -80.0, -70.0];
+    let lim = Limits { font: crate::font::Font::Serif, ..Default::default() };
+    assert_eq!(plan(&units, 0.0, &hist, &[], 0.0, lim)[0].lines.len(), 2);
+}
+
 /// Replays saved songs through the planner and prints how readable the status
 /// was (`STATUSIFY_REPLAY_DB=history.db cargo test replay -- --ignored --nocapture`).
 #[test]
@@ -131,15 +150,15 @@ fn replay_saved_songs() {
     let mut q = db.prepare("SELECT synced FROM lyrics WHERE mode='synced'").unwrap();
     let songs: Vec<Vec<Line>> = q.query_map([], |r| r.get::<_, String>(0)).unwrap().filter_map(|s| serde_json::from_str(&s.unwrap()).ok()).collect();
     println!("{} songs", songs.len());
-    println!("{:<14}{:>8}{:>8}{:>8}{:>9}{:>7}{:>7}{:>7}{:>7}", "", "wrong%", "missed%", "cut%", "curcut%", "1L%", "2L%", "3L%", "4L+%");
-    let run = |name: &str, even: bool| {
-        let (mut total, mut wrong, mut cut, mut curcut) = (0f64, 0f64, 0f64, 0f64);
+    println!("{:<14}{:>8}{:>8}{:>8}{:>8}{:>8}{:>9}{:>7}{:>7}{:>7}{:>7}", "", "read%", "unread%", "wrong%", "missed%", "cut%", "curcut%", "1L%", "2L%", "3L%", "4L+%");
+    let run = |name: &str, lim: Limits| {
+        let (mut total, mut wrong, mut cut, mut curcut, mut read) = (0f64, 0f64, 0f64, 0f64, 0f64);
+        let mut unread = 0usize;
         let (mut lines, mut missed, mut sizes) = (0usize, 0usize, [0usize; 4]);
         for s in &songs {
             let l = Lyrics { mode: "synced".into(), synced: s.clone(), plain: vec![], source: String::new() };
             let dur = s.last().map_or(0, |x| x.start_ms + 5000);
             let units = build_units(&l, dur, &crate::lyrics::instrumental_gaps(&l.synced, dur));
-            let lim = Limits { even, ..Default::default() };
             let (mut pos, mut hist, mut shown) = (0f64, Vec::<f64>::new(), Vec::<String>::new());
             let mut sent: Vec<Publish> = vec![];
             while pos < dur as f64 {
@@ -159,13 +178,20 @@ fn replay_saved_songs() {
             for u in units.iter().filter(|u| u.kind == Kind::Line) {
                 lines += 1;
                 total += (u.end - u.start) as f64;
-                let mut ok = 0f64;
+                let (mut ok, mut seen) = (0f64, 0f64);
                 for (i, e) in sent.iter().enumerate() {
                     let (a, b) = (e.t.max(u.start as f64), sent.get(i + 1).map_or(1e18, |n| n.t).min(u.end as f64));
                     if b <= a || !e.lines.contains(&u.text) {
                         continue;
                     }
                     ok += b - a;
+                    let line = if lim.font.is_double() || lim.max_state == 64 { 30 } else { 34 };
+                    let at = e.lines.iter().position(|x| *x == u.text).unwrap();
+                    let before: Vec<&str> = e.lines[..at].iter().map(String::as_str).collect();
+                    let from = if at == 0 { 0 } else { crate::lyrics::join_lines(&before).chars().count() as i64 + 2 };
+                    if line - from >= (u.text.chars().count() as i64).min(READABLE) {
+                        seen += b - a;
+                    }
                     let ls: Vec<&str> = e.lines.iter().map(String::as_str).collect();
                     let (x, y) = crate::presence::wrap_lyric(&ls, crate::presence::CARD_LINE).unwrap_or((crate::lyrics::join_lines(&ls), String::new()));
                     let vis = |s: &str| s.chars().take(crate::presence::CARD_LINE).collect::<String>();
@@ -178,17 +204,28 @@ fn replay_saved_songs() {
                 }
                 wrong += (u.end - u.start) as f64 - ok;
                 missed += (ok <= 0.0) as usize;
+                read += seen;
+                unread += (seen <= 0.0) as usize;
             }
         }
         let n: usize = sizes.iter().sum();
         let p = |x: f64| 100.0 * x / total;
         let g = |i: usize| 100.0 * sizes[i] as f64 / n as f64;
-        println!("{name:<14}{:>8.2}{:>8.2}{:>8.2}{:>9.2}{:>7.1}{:>7.1}{:>7.1}{:>7.1}", p(wrong), 100.0 * missed as f64 / lines as f64, p(cut), p(curcut), g(0), g(1), g(2), g(3));
+        println!("{name:<14}{:>8.2}{:>8.2}{:>8.2}{:>8.2}{:>8.2}{:>9.2}{:>7.1}{:>7.1}{:>7.1}{:>7.1}", p(read), 100.0 * unread as f64 / lines as f64, p(wrong), 100.0 * missed as f64 / lines as f64, p(cut), p(curcut), g(0), g(1), g(2), g(3));
     };
     std::thread::scope(|sc| {
         let run = &run;
-        for (name, even) in [("linear", false), ("even", true)] {
-            sc.spawn(move || run(name, even));
+        let two = Limits { even: true, ..Default::default() };
+        let serif = crate::font::Font::Serif;
+        for (name, lim) in [
+            ("two lines", two),
+            ("1L before", two),
+            ("1L now", Limits { card: Some(34), ..two }),
+            ("serif before", Limits { max_state: 64, ..two }),
+            ("serif room", Limits { max_state: 128, font: serif, ..two }),
+            ("serif now", Limits { max_state: 128, font: serif, card: Some(30), ..two }),
+        ] {
+            sc.spawn(move || run(name, lim));
         }
     });
 }

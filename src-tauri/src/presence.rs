@@ -258,20 +258,45 @@ impl Settings {
     fn artist_of<'a>(&self, t: &'a crate::state::Track) -> &'a str {
         if self.all_artists && !t.artists.is_empty() { &t.artists } else { &t.artist }
     }
-    /// How many characters the planner may put into one update. In a font
+    /// What the planner may put into one update. In a font
     /// whose letters count twice only half as many fit on a line; a lyric that
     /// goes on to a second line has room for them all.
-    fn lyric_room(&self, title: &str, artist: &str, album: &str) -> usize {
-        // The line the lyric is on; "Above the song" puts it on the first.
-        let on_top = !self.state_template.contains("{lyric}") && self.details_template.contains("{lyric}");
-        let room = state_room(if on_top { &self.details_template } else { &self.state_template }, title, artist, album);
-        let two_lines = self.wrap_lyrics && lyric_frame(&self.state_template).is_some();
-        match (self.lyric_font.is_double(), two_lines) {
-            (false, _) => room,
+    fn lyric_limits(&self, title: &str, artist: &str, album: &str) -> Limits {
+        let lim = Limits { calls: RATE_CALLS, window_ms: RATE_WINDOW.as_secs_f64() * 1000.0, even: true, ..Default::default() };
+        let template = self.lyric_template();
+        let room = state_room(template, title, artist, album);
+        if self.two_lines() {
             // The halves are never quite alike.
-            (true, true) => room.min(MAX_STATE * 7 / 8),
-            (true, false) => (room / 2).max(32),
+            return Limits { max_state: if self.lyric_font.is_double() { room.min(MAX_STATE * 7 / 8) } else { room }, ..lim };
         }
+        // One line: what is behind its "…" is not read.
+        let prefix = template.split_once("{lyric}").map_or(0, |(before, _)| {
+            render_template(before, &TemplateVars { title, artist, album, lyric: "" }).trim_start().chars().count()
+        });
+        let card = Some(self.lyric_font.card_line().saturating_sub(prefix)).filter(|c| *c as i64 >= plan::READABLE);
+        if self.lyric_font.is_double() {
+            Limits { max_state: self.double_room(title, artist, album), font: self.lyric_font, card, ..lim }
+        } else {
+            Limits { max_state: room, card, ..lim }
+        }
+    }
+
+    /// The template of the line the lyric is on; "Above the song" puts it on the first.
+    fn lyric_template(&self) -> &str {
+        let on_top = !self.state_template.contains("{lyric}") && self.details_template.contains("{lyric}");
+        if on_top { &self.details_template } else { &self.state_template }
+    }
+
+    /// Does a long lyric go on where the album is?
+    fn two_lines(&self) -> bool {
+        self.wrap_lyrics && lyric_frame(&self.state_template).is_some()
+    }
+
+    /// What is left for the lyric on its line, in `font::units`.
+    fn double_room(&self, title: &str, artist: &str, album: &str) -> usize {
+        let [title, artist, album] = [title, artist, album].map(|t| self.song_font.apply(t));
+        let fixed = render_template(self.lyric_template(), &TemplateVars { title: &title, artist: &artist, album: &album, lyric: "" });
+        MAX_STATE.saturating_sub(units(&fixed)).max(64)
     }
 }
 
@@ -398,7 +423,16 @@ pub fn activity(a: &ActivityInput, s: &Settings, now_ms: i64) -> Value {
         fit(render_template(template, &in_font).trim().to_string(), render_template(template, &plain).trim())
     };
     let f: Vec<&str> = a.lines.iter().map(String::as_str).filter(|l| !l.is_empty()).collect();
-    let lyric = if f.is_empty() { String::new() } else { join_lines(&f) };
+    let mut lyric = if f.is_empty() { String::new() } else { join_lines(&f) };
+    if lyric_font.is_double() && !s.two_lines() {
+        // Too long for the font: cut behind the card's "…", not put in plain letters.
+        let room = s.double_room(a.title, a.artist, a.album);
+        if units(&lyric_font.apply(&lyric)) > room {
+            while units(&lyric_font.apply(&lyric)) + 1 > room && lyric.pop().is_some() {}
+            lyric.truncate(lyric.trim_end().len());
+            lyric.push('…');
+        }
+    }
     // The first line. Discord rejects an activity with a text field shorter
     // than 2 characters, so a template that comes out empty (the lyric on the
     // first line, between lines) says the song instead.
@@ -950,8 +984,7 @@ impl Presence {
             }
             let hist: Vec<f64> = self.rl.iter().map(|x| pos - now.duration_since(*x).as_secs_f64() * 1000.0).collect();
             let wait = self.gate_until(known).map_or(0.0, |c| c.saturating_duration_since(now).as_secs_f64() * 1000.0);
-            let room = snap.track.as_ref().map_or(MAX_STATE, |t| s.lyric_room(&t.title, s.artist_of(t), &t.album));
-            let lim = Limits { calls: RATE_CALLS, window_ms: RATE_WINDOW.as_secs_f64() * 1000.0, max_state: room, even: true, ..Default::default() };
+            let lim = s.lyric_limits(&track.title, s.artist_of(track), &track.album);
             self.upcoming = Some(plan::plan(&self.units, pos, &hist, &self.shown, pos + wait, lim));
             self.plan_anchor = (pos, now);
         }

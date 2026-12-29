@@ -15,6 +15,7 @@
 //! Pure: handed the units, the position, the ledger of recent frames and
 //! what Discord is showing.
 
+use crate::font::{units as text_units, Font};
 use crate::lyrics::{Gap, Lyrics};
 use std::rc::Rc;
 
@@ -33,6 +34,11 @@ pub const MISSED_LINE_COST: f64 = 1000.0;
 /// than a wrong lyric: the old lyric merely lingers.
 pub const GAP_WEIGHT: f64 = 0.5;
 pub const TITLE_WEIGHT: f64 = 1.0;
+/// Cost of a packed line that is sent but lies behind the card's "…", per ms
+/// it is sung: nearly as bad as one that was not sent.
+pub const HIDDEN_WEIGHT: f64 = 0.8;
+/// A line counts as readable once this many of its characters are on the card.
+pub const READABLE: i64 = 10;
 pub const MAX_GROUP: usize = 6;
 pub const BEAM: usize = 8;
 /// Don't raise the instrumental marker in the gap's last second.
@@ -156,11 +162,17 @@ pub struct Limits {
     /// updates of two lines beat one of one and one of three. false: they all
     /// cost the same (the Python planner).
     pub even: bool,
+    /// The lyric's letters, when they count twice against `max_state`: the
+    /// length is then what Discord counts (spaces and commas count once).
+    pub font: Font,
+    /// Characters of lyric the card shows before its "…"; None when nothing
+    /// is hidden (a long lyric goes on to a second line).
+    pub card: Option<usize>,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { calls: 5, window_ms: 20000.0, max_state: 128, horizon_ms: PLAN_HORIZON_MS, even: false }
+        Limits { calls: 5, window_ms: 20000.0, max_state: 128, horizon_ms: PLAN_HORIZON_MS, even: false, font: Font::Normal, card: None }
     }
 }
 
@@ -253,7 +265,12 @@ pub fn plan(units: &[Unit], pos_ms: f64, history_ms: &[f64], shown: &[String], g
     let start: Vec<f64> = units[..n].iter().map(|u| (u.start as f64).max(pos_ms)).collect();
     let end: Vec<f64> = units[..n].iter().map(|u| u.end as f64).collect();
     let kind: Vec<Kind> = units[..n].iter().map(|u| u.kind).collect();
-    let tlen: Vec<i64> = units[..n].iter().map(|u| u.text.chars().count() as i64).collect();
+    let chars: Vec<i64> = units[..n].iter().map(|u| u.text.chars().count() as i64).collect();
+    let tlen: Vec<i64> = if lim.font.is_double() {
+        units[..n].iter().map(|u| text_units(&lim.font.apply(&u.text)) as i64).collect()
+    } else {
+        chars.clone()
+    };
     // join_lines separator in front of line i when it follows line i-1.
     let mut sep = vec![0i64; n];
     for i in 1..n {
@@ -329,6 +346,7 @@ pub fn plan(units: &[Unit], pos_ms: f64, history_ms: &[f64], shown: &[String], g
                 // Only the first line can be late: the rest have not started.
                 let late = if on { 0.0 } else { t - su };
                 let mut length = -sep[u];
+                let (mut before, mut hidden) = (0i64, 0f64);
                 let mut group: Vec<String> = Vec::new();
                 let mut gids: Vec<u32> = Vec::new();
                 for b in (u + 1)..=n.min(u + MAX_GROUP) {
@@ -337,8 +355,18 @@ pub fn plan(units: &[Unit], pos_ms: f64, history_ms: &[f64], shown: &[String], g
                         break;
                     }
                     length += tlen[j] + sep[j];
-                    if length > lim.max_state as i64 {
+                    // A line too long by itself still goes out, cut at its end.
+                    if length > lim.max_state as i64 && j > u {
                         break;
+                    }
+                    if let Some(card) = lim.card {
+                        if j > u {
+                            before += sep[j];
+                            if card as i64 - before < chars[j].min(READABLE) {
+                                hidden += HIDDEN_WEIGHT * (end[j] - start[j]);
+                            }
+                        }
+                        before += chars[j];
                     }
                     group.push(units[j].text.clone());
                     if let Err(p) = gids.binary_search(&tid[j]) {
@@ -356,7 +384,7 @@ pub fn plan(units: &[Unit], pos_ms: f64, history_ms: &[f64], shown: &[String], g
                     let back = Some(Rc::new(Node { prev: st.back.clone(), ev }));
                     let extra = (b - u - 1) as f64;
                     let packed = if lim.even { extra * extra } else { extra };
-                    let cost = st.cost + late + EXTRA_LINE_COST * packed;
+                    let cost = st.cost + late + hidden + EXTRA_LINE_COST * packed;
                     push(&mut layers, &ahead, b, St { cost, h: h2.clone(), d: Rc::new(gids.clone()), back });
                 }
             }

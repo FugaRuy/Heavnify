@@ -470,3 +470,45 @@ test("after a freeze the player is made to report again, once, and only while it
   await b.advance(12_000);
   assert.equal(seeks.length, 2, "not while paused, not for another device");
 });
+
+test("a position that jumps by itself is asked for again, and put right", async (t) => {
+  const b = await ready(t);
+  const start = Date.now();
+  let base = 0;
+  b.player.getProgress = () => base + Date.now() - start;
+  const seeks = [];
+  Spicetify.Platform.PlayerAPI.seekBy = async (ms) => {
+    seeks.push(ms);
+    base = 0; // the player says where it really is
+  };
+  await b.advance(30_000);
+  assert.deepEqual(seeks, [], "never while the clock runs on");
+  base = -25_000; // as seen: back to near the start, with the sound going on
+  await b.advance(1000);
+  assert.match(b.of("lyrics_debug").at(-1).message, /jumped by -25000 ms/);
+  await b.advance(1500);
+  assert.deepEqual(seeks, [0]);
+  const last = b.of("position").at(-1);
+  assert.ok(last.position_ms > 31_000, `${last.position_ms}`);
+  await b.advance(20_000);
+  assert.deepEqual(seeks, [0], "its own correction is no new jump");
+  // The next song starts at 0: no jump either.
+  b.setTrack(2);
+  base = start - Date.now();
+  await b.advance(5000);
+  assert.deepEqual(seeks, [0]);
+});
+
+test("connecting: the position sent after the lyrics is the one of that moment", async (t) => {
+  const b = await boot(t, { cosmos: () => new Promise((res) => setTimeout(() => res(LYRICS), 3000)) });
+  const start = Date.now();
+  b.player.getProgress = () => Date.now() - start;
+  b.open();
+  const seen = [];
+  for (let i = 0; i < 100; i++) {
+    const n = b.of("position").length;
+    await b.advance(50);
+    for (const p of b.of("position").slice(n)) seen.push(p.position_ms - (Date.now() - start));
+  }
+  assert.ok(seen.length > 5 && seen.every((d) => Math.abs(d) <= 60), JSON.stringify(seen));
+});

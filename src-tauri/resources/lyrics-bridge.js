@@ -15,7 +15,7 @@
     // the reconnect after a dropped socket backs off from 250 ms instead of
     // waiting a flat 3 s. 2.4: lyrics come from Spotify only; Statusify itself
     // asks LRCLIB when there are none.
-    const BRIDGE_VERSION = "2.5.0";
+    const BRIDGE_VERSION = "2.5.1";
 
     let ws             = null;
     let reconnectTimer = null;
@@ -97,11 +97,32 @@
             if (typeof api?.seekBy !== "function" || !Spicetify.Player.isPlaying()
                 || Spicetify.Platform?.PlaybackAPI?._isLocal === false) return;
             resyncedAt = Date.now();
+            lastSeen = null;
             try {
                 await api.seekBy(0);
                 console.log("[LyricsBridge] Resynced after a freeze.");
             } catch (e) { /* an ad, or nothing to seek in */ }
         }, wait);
+    }
+
+    // The clock can also jump by itself: seen on Linux (Spotify 1.3.4), where it
+    // fell back 125 s in the middle of a song and stayed there while the sound
+    // went on. From here that looks like a seek, so after every jump the
+    // player is asked the same way. A real seek only gets the 10 ms gap.
+    const JUMP_MS = 1500;
+    let lastSeen = null;            // the tick before: { uri, at, pos }
+
+    function watchForJumps(uri, pos) {
+        const at = Date.now();
+        const was = lastSeen;
+        lastSeen = { uri, at, pos };
+        if (was?.uri !== uri) return;
+        const off = Math.round(pos - was.pos - (at - was.at));
+        if (Math.abs(off) < JUMP_MS || at - resyncedAt < 3000) return;
+        const st = Spicetify.Player.origin?._state;
+        send({ type: "lyrics_debug", message: `The position jumped by ${off} ms to ${Math.round(pos)}: asking Spotify again`
+            + ` (reported ${st?.positionAsOfTimestamp} ms, ${at - st?.timestamp} ms ago; corrected by ${Math.round(positionFix.ms)}; last answer ${lastAnswer?.pos})` });
+        onFreeze();
     }
 
     function watchForFreezes() {
@@ -131,12 +152,14 @@
                 console.log(`[LyricsBridge] startup attempt ${attempt} — uri:`, uri);
                 if (uri) {
                     lastTrackUri = uri;
-                    const posMs   = songPosition();
                     const durMs   = parseInt(item.metadata?.["duration"] || item.duration_ms || 0);
-                    const playing = Spicetify.Player.isPlaying();
                     // Always send track info — don't gate on isPlaying() which can
                     // transiently return false even when music is playing.
                     await sendTrackAndLyrics(item);
+                    if (Spicetify.Player.data?.item?.uri !== uri) break;
+                    // Read now: the lyrics took their time.
+                    const posMs   = songPosition();
+                    const playing = Spicetify.Player.isPlaying();
                     send({ type: "position", position_ms: posMs, duration_ms: durMs, is_playing: playing });
                     if (!playing) send({ type: "paused" });
                     break;
@@ -653,11 +676,13 @@
             // (as not playing), so a seek while paused shows up.
             if (wasPlaying) send({ type: "paused" });
             wasPlaying = false;
+            lastSeen = null;
             send({ type: "position", position_ms: posMs, duration_ms: durMs, is_playing: false });
             return;
         }
         wasPlaying = true;
         checkPosition();
+        watchForJumps(trackUri, posMs);
 
         // New track (or just connected) — send full track+lyrics
         if (trackUri !== lastTrackUri) {

@@ -23,9 +23,10 @@ export const ICONS: Record<string, string> = {
   ),
   heart: S(fill("M12 21.2s-8.2-5-9.9-9.9C.8 7.4 3.1 4.2 6.6 4.2c2 0 3.7 1 5.4 3.1 1.7-2.1 3.4-3.1 5.4-3.1 3.5 0 5.8 3.2 4.5 7.1-1.7 4.9-9.9 9.9-9.9 9.9z")),
   heart_o: S(stroke("M12 20s-7.4-4.6-8.9-9c-1.1-3.3.9-6.2 3.8-6.2 1.9 0 3.4 1 5.1 3.1 1.7-2.1 3.2-3.1 5.1-3.1 2.9 0 4.9 2.9 3.8 6.2-1.5 4.4-8.9 9-8.9 9z", 1.9)),
+  // The waves differ in width: each is moved so that the whole sits in the middle.
   vol0: S(fill("M2.4 9.1H6.2L11 4.3V19.7L6.2 14.9H2.4z") + stroke("M14.9 9.1 20.6 14.9M14.9 14.9 20.6 9.1")),
-  vol1: S(fill("M2.4 9.1H6.2L11 4.3V19.7L6.2 14.9H2.4z") + stroke("M13.55 15.2A4.08 4.08 0 0 0 13.55 8.8")),
-  vol2: S(fill("M2.4 9.1H6.2L11 4.3V19.7L6.2 14.9H2.4z") + stroke("M13.55 15.2A4.08 4.08 0 0 0 13.55 8.8") + stroke("M15.9 18.2A7.9 7.9 0 0 0 15.9 5.8")),
+  vol1: S(`<g transform="translate(2.8 0)">${fill("M2.4 9.1H6.2L11 4.3V19.7L6.2 14.9H2.4z") + stroke("M13.55 15.2A4.08 4.08 0 0 0 13.55 8.8")}</g>`),
+  vol2: S(`<g transform="translate(0.9 0)">${fill("M2.4 9.1H6.2L11 4.3V19.7L6.2 14.9H2.4z") + stroke("M13.55 15.2A4.08 4.08 0 0 0 13.55 8.8") + stroke("M15.9 18.2A7.9 7.9 0 0 0 15.9 5.8")}</g>`),
   queue: S(stroke("M3.4 6.2H20.6M3.4 12H20.6M3.4 17.8H13.4") + fill("M16.3 14.9 16.3 20.6 21.6 17.8z")),
   more: S(`<circle cx="5.3" cy="12" r="2.04" fill="currentColor"/><circle cx="12" cy="12" r="2.04" fill="currentColor"/><circle cx="18.7" cy="12" r="2.04" fill="currentColor"/>`),
   moon: S(fill("M20.4 14.6A8.6 8.6 0 1 1 9.4 3.6 6.9 6.9 0 0 0 20.4 14.6z")),

@@ -152,6 +152,7 @@
 .np .ib.one .bd1 { display: grid; }
 .np.dead .np-transport .ib:not(.q),
 .np.dead .np-play { opacity: 0.4; }
+.np .ib .vg { display: grid; }
 .np .np-vol-ring { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.12s; }
 .np .ib.v:hover .np-vol-ring { opacity: 1; }
 .np .np-vol-ring circle { fill: none; stroke-width: 2; stroke-linecap: round; }

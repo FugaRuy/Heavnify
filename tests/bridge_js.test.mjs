@@ -390,6 +390,14 @@ async function stalled(t, { late = 900, answer, local = true } = {}) {
       },
     },
   };
+  // Asked to report again, the player tells the truth.
+  b.seeks = 0;
+  Spicetify.Platform.PlayerAPI.seekBy = async (ms) => {
+    assert.equal(ms, 0);
+    b.seeks++;
+    b.report(b.player.getProgress() - b.late);
+    b.late = 0;
+  };
   /** How far the last position sent is ahead of the sound. */
   b.ahead = () => b.of("position").at(-1).position_ms - (b.player.getProgress() - b.late);
   // Line up with the 500 ms poll, so that the last position is a fresh one.
@@ -405,9 +413,20 @@ test("a song that stalled while loading is reported where it is heard", async (t
   const b = await stalled(t);
   await b.toPoll(5000);
   assert.ok(Math.abs(b.ahead()) <= 20, `${b.ahead()} ms ahead`);
+  await b.advance(30_000);
+  assert.equal(b.seeks, 1);
 });
 
-test("the correction ends with the player's next report", async (t) => {
+test("an answer that stays wrong moves nothing, and is asked about once", async (t) => {
+  let b;
+  b = await stalled(t, { late: 0, answer: () => b.player.getProgress() - 2400 });
+  await b.toPoll(5000);
+  assert.ok(Math.abs(b.ahead()) <= 20, `${b.ahead()} ms off`);
+  await b.advance(40_000);
+  assert.equal(b.seeks, 1);
+});
+
+test("a seek by the listener is reported at once", async (t) => {
   const b = await stalled(t);
   await b.toPoll(5000);
   b.report(60_000); // a seek; this time the sound starts at once

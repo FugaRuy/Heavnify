@@ -28,26 +28,22 @@
     // ── Song position ────────────────────────────────────────────
     // Spicetify's getProgress() is the clock counted on from the player's last
     // report. When the sound starts late or stalls (loading, a busy PC) no new
-    // report comes, and it stays that far ahead of what is heard for the rest
-    // of the song. Spotify's player also says where it really is, but only
-    // when asked, and not on every build: it is asked on every tick, and the
-    // difference is kept until the next report.
-    const FIX_MIN_MS = 120;     // less than this is only the time asking takes
+    // report comes, and it stays off for the rest of the song. Spotify's player
+    // can also be asked, but its answer can be wrong too: from 2.3.0 to 2.5.0 the
+    // difference was added to the clock, and lyrics ran 1 to 2 s late, once
+    // 125 s. So when the two disagree neither is believed: the player is made
+    // to report again (resync, below), which has always been right.
+    const DISAGREE_MS = 400;    // less than this is mostly the time asking takes
     const STEADY_MS = 250;      // an answer that moves unlike the clock is not used
     const ASK_TIMEOUT_MS = 3000;
-    let positionFix = { key: "", ms: 0 };
     let lastAnswer = null;      // { key, at, pos }
     let askedAt = 0;            // 0: no question open
+    let known = { uri: "", ms: 0 }; // the disagreement a resync was made for
 
     /** Changes with every report of the player: track, seek, pause, resume. */
     function reportKey() {
         const st = Spicetify.Player.origin?._state;
         return `${Spicetify.Player.data?.item?.uri}|${st?.timestamp}|${st?.positionAsOfTimestamp}`;
-    }
-
-    function songPosition() {
-        const p = Spicetify.Player.getProgress();
-        return positionFix.ms && positionFix.key === reportKey() ? Math.max(0, Math.round(p + positionFix.ms)) : p;
     }
 
     async function checkPosition() {
@@ -69,9 +65,16 @@
             // Some builds repeat an old answer. Only one that has moved on
             // with the clock since the answer before it is believed.
             if (before?.key !== key || Math.abs((pos - before.pos) - (at - before.at)) > STEADY_MS) return;
-            const off = pos - (Spicetify.Player.getProgress() - (now - at));
-            positionFix = { key, ms: Math.abs(off) >= FIX_MIN_MS ? off : 0 };
-        } catch (e) { /* not on this build: getProgress() alone, as before */ }
+            const clock = Spicetify.Player.getProgress() - (now - at);
+            const off = Math.round(pos - clock);
+            if (Math.abs(off) < DISAGREE_MS) return;
+            // Still there after the resync: then it is the answer that is off.
+            const uri = Spicetify.Player.data?.item?.uri;
+            if (known.uri === uri && Math.abs(off - known.ms) < DISAGREE_MS) return;
+            known = { uri, ms: off };
+            send({ type: "lyrics_debug", message: `The position is unclear (clock ${Math.round(clock)} ms, player ${Math.round(pos)} ms): asking Spotify again` });
+            onFreeze();
+        } catch (e) { /* not on this build: the clock alone */ }
         finally { if (askedAt === start) askedAt = 0; }
     }
 
@@ -121,7 +124,7 @@
         if (Math.abs(off) < JUMP_MS || at - resyncedAt < 3000) return;
         const st = Spicetify.Player.origin?._state;
         send({ type: "lyrics_debug", message: `The position jumped by ${off} ms to ${Math.round(pos)}: asking Spotify again`
-            + ` (reported ${st?.positionAsOfTimestamp} ms, ${at - st?.timestamp} ms ago; corrected by ${Math.round(positionFix.ms)}; last answer ${lastAnswer?.pos})` });
+            + ` (reported ${st?.positionAsOfTimestamp} ms, ${at - st?.timestamp} ms ago; last answer ${lastAnswer?.pos})` });
         onFreeze();
     }
 
@@ -158,7 +161,7 @@
                     await sendTrackAndLyrics(item);
                     if (Spicetify.Player.data?.item?.uri !== uri) break;
                     // Read now: the lyrics took their time.
-                    const posMs   = songPosition();
+                    const posMs   = Spicetify.Player.getProgress();
                     const playing = Spicetify.Player.isPlaying();
                     send({ type: "position", position_ms: posMs, duration_ms: durMs, is_playing: playing });
                     if (!playing) send({ type: "paused" });
@@ -182,7 +185,7 @@
                     const item = Spicetify.Player.data?.item;
                     if (item?.uri) {
                         lastTrackUri = item.uri;
-                        const posMs   = songPosition();
+                        const posMs   = Spicetify.Player.getProgress();
                         const durMs   = parseInt(item.metadata?.["duration"] || item.duration_ms || 0);
                         const playing = Spicetify.Player.isPlaying();
                         await sendTrackAndLyrics(item);
@@ -240,7 +243,7 @@
                         console.log("[LyricsBridge] Skip instrumental: no synced lyrics available");
                         return;
                     }
-                    const posMs = songPosition();
+                    const posMs = Spicetify.Player.getProgress();
                     // Find the first lyric line that starts AFTER the current position
                     const nextLine = currentLyrics.synced.find(line => line.startMs > posMs + 500);
                     if (nextLine) {
@@ -507,7 +510,7 @@
         if (!item) return;
         const durMs = parseInt(item.metadata?.["duration"] || item.duration_ms || 0);
         const playing = Spicetify.Player.isPlaying();
-        send({ type: "position", position_ms: songPosition(),
+        send({ type: "position", position_ms: Spicetify.Player.getProgress(),
                duration_ms: durMs, is_playing: playing });
         if (!playing) send({ type: "paused" });
         wasPlaying = playing;
@@ -666,7 +669,7 @@
 
         const item     = data.item;
         const trackUri = item.uri || "";
-        const posMs    = songPosition();
+        const posMs    = Spicetify.Player.getProgress();
         const durMs    = parseInt(item.metadata?.["duration"] || item.duration_ms || 0);
         const playing  = Spicetify.Player.isPlaying();
 

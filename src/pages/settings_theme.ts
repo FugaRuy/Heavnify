@@ -16,7 +16,7 @@ import "./settings.css";
 export type Prefs = Record<string, any>;
 
 let prefs: Prefs = {};
-let palette: { accent?: string; tint?: string } | null = null;
+let palette: { accent?: string; tint?: string; light?: { accent?: string } } | null = null;
 const subs = new Set<(p: Prefs) => void>();
 let started = false;
 
@@ -43,8 +43,9 @@ export function accentFg(hex: string): string {
 }
 
 /** The accent in force: the cover's when tinting, else the user's. */
-export function effectiveAccent(p: Prefs, pal: { accent?: string } | null): string {
-  if (p.album_tint && pal && isHex(pal.accent)) return pal.accent;
+export function effectiveAccent(p: Prefs, pal: { accent?: string; light?: { accent?: string } } | null): string {
+  const cover = p.dark_mode === false ? pal?.light?.accent ?? pal?.accent : pal?.accent;
+  if (p.album_tint && isHex(cover)) return cover;
   return isHex(p.accent_color) ? p.accent_color : "#1db954";
 }
 

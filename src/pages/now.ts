@@ -13,6 +13,7 @@ import * as L from "./now_logic";
 import { startNav } from "./now_nav";
 import { Panels, Toast, type MenuItem, type QueueItem } from "./now_panels";
 import { Sheet, type RowSpec } from "./now_sheet";
+import { accentFg, isHex } from "./settings_theme";
 import { blobToBase64, copyImage, renderShareImage } from "./now_share";
 
 const DEFAULT_FONT = `"Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif`;
@@ -163,6 +164,7 @@ function applyTheme() {
   const rgb = L.parseHex(accent) ?? [30, 215, 96];
   np.style.setProperty("--accc", L.mixAccent(rgb, fg).join(" "));
   html.style.setProperty("--accent", accent);
+  if (isHex(accent)) html.style.setProperty("--accent-fg", accentFg(accent));
 
   // The window itself takes the cover's hue (statusify_colors.tinted_palette).
   const tokens = pv ? (isDark ? pv.tokens : pv.light?.tokens) ?? null : null;

@@ -1,4 +1,4 @@
-//! Settings → YouTube Music: runs the clients (crate::ytmusic) and publishes
+//! Settings → Music players → YouTube Music: runs the clients (crate::ytmusic) and publishes
 //! extras.ytmusic {status: off | searching | locked | waiting | denied | connected,
 //! app: "" | pear | ytmdesktop, code: what ytmdesktop shows while it asks}.
 

@@ -47,15 +47,19 @@ Version 3 is a rewrite in Rust and [Tauri](https://tauri.app). It replaces the P
 
 **A second button.** Under your status, next to *Play on Spotify*, friends now see *Get Statusify*. You can put your own text and link there, or turn it off, in **Settings → Status look**.
 
+**Settings are easier to find.** They used to be one long page. Now there are eight groups, a search box (press `/`), and buttons for what you use most: Discord status, lyrics overlay, mini player and sleep timer. Fonts and translation languages are lists to pick from.
+
 **Every artist is named.** A song by two artists shows both, not only the first one. That needs the new lyrics bridge, so restart Spotify once after the update.
 
-**Windows: lyrics without Spicetify.** While Spicetify isn't connected, Statusify reads the song from Windows' media controls and gets the lyrics from LRCLIB. That works with Spotify and with [Spotifast](https://github.com/crmne/spotifast), and with other players once you choose **Settings → Spotify lyrics → Without Spicetify → Any music player**. Linux could do this already; Spotifast is now included there too.
+**Windows: lyrics without Spicetify.** While Spicetify isn't connected, Statusify reads the song from Windows' media controls and gets the lyrics from LRCLIB. That works with Spotify and with [Spotifast](https://github.com/crmne/spotifast), and with other players once you choose **Settings → Music players → Spotify → Without Spicetify → Any music player**. Linux could do this already; Spotifast is now included there too.
 
-**Riff.** Statusify can show what plays in [Riff](https://github.com/rootscripts/riff), a free player for YouTube Music, SoundCloud and your own files. Turn it on in **Settings → Riff**.
+**Riff.** Statusify can show what plays in [Riff](https://github.com/rootscripts/riff), a free player for YouTube Music, SoundCloud and your own files. Turn it on in **Settings → Music players → Riff**.
 
 **Setup guides for Riff and Spotifast.** The first start now offers them next to Spotify and YouTube Music. Later you find them in **Settings**, or in the [README](https://github.com/KurepaBoss/Statusify#riff).
 
 **Lyrics on time.** Spotify sometimes reports a wrong position, and the lyrics then ran late. Statusify now notices and asks again. Restart Spotify once after the update.
+
+**Fewer skipped lyrics.** With **Long lyrics on two lines** off, fonts like bold and serif left out more lines than they had to, and a very long line never showed at all. More fits now. Very fast songs can still skip lines, because Discord accepts only five updates every 20 seconds.
 
 **A lyric is no longer a link.** When a long lyric went on where the album name is, that line opened the song.
 
@@ -73,7 +77,7 @@ Notes for earlier versions are on the [Releases page](https://github.com/KurepaB
 - 🎨 **Looks.** Ready-made ones, symbols around the lines, a badge on the cover, your own "Listening to" text and your own picture or GIF. Share the whole look as a file or as text (**Settings → Status look**).
 - 🔗 **Title linked to Spotify** and two optional buttons, *Play on Spotify* and one of your choice (Discord hides them from you, your friends see them), every artist on the song, the album cover as the activity image and the album as its hover text.
 - 🎵 **Spotify, YouTube Music and more.** YouTube Music works through the free Pear Desktop or YouTube Music Desktop App; see [YouTube Music](#youtube-music). [Riff](https://github.com/rootscripts/riff) has its own switch, and other music players work through the system's media controls (**Without Spicetify → Any music player**).
-- 🖼️ **Your own picture** instead of the album cover, from a link (**Settings → Discord → Your own picture**).
+- 🖼️ **Your own picture** instead of the album cover, from a link (**Settings → Status look → Pictures**).
 - 🎸 **Instrumental breaks** show text of your own choosing instead of a blank line, and an optional *Paused* status stays up while you pause.
 - 📚 **Two lyric sources**, tried in order: Spotify's own lyrics, then [LRCLIB](https://lrclib.net). LRCLIB starts two and a half seconds into a song that still has no lyrics, so a slow source never leaves you without. Lyrics you've heard before load instantly from a local cache, and lyrics you pick by hand are pinned to the song.
 - ⏱️ **Timing offsets.** A global delay and a per-song offset (up to 5 seconds either way) for songs whose lyrics run early or late: **+** shows them later, **−** earlier.
@@ -109,7 +113,7 @@ Notes for earlier versions are on the [Releases page](https://github.com/KurepaB
   </tr>
   <tr>
     <td align="center"><img src="docs/wrapped.png" alt="The activity heatmap and the monthly Wrapped card" /><br><sub>Activity and Wrapped</sub></td>
-    <td align="center"><img src="docs/settings.png" alt="Settings: lyric offset, LRCLIB fallback and the desktop overlay options" /><br><sub>Settings</sub></td>
+    <td align="center"><img src="docs/settings.png" alt="Settings: a search box, four quick buttons and the groups of settings" /><br><sub>Settings</sub></td>
     <td align="center"><img src="docs/first-run.png" alt="The Welcome dialog: three steps for creating a Discord application and a field for its Application ID, with the No App ID pill at the top right" /><br><sub>First run</sub></td>
   </tr>
 </table>
@@ -151,7 +155,7 @@ The installer is for you alone and asks for no administrator rights.
 | Fedora, openSUSE | the `.rpm` from the [latest release](https://github.com/KurepaBoss/Statusify/releases/latest): `sudo dnf install ./Statusify-*.x86_64.rpm` |
 | Arch | the PKGBUILD in [`packaging/aur/statusify-bin`](packaging/aur/statusify-bin) (`makepkg -si`), or build from source with `scripts/install-linux.sh` |
 
-You need the **desktop Discord app** and a desktop Spotify client. (Statusify looks for Discord's socket where the official app, its Flatpak and Snap, and Vesktop put it; the official app is the one it was tested with.) For Spotify's own lyrics, the queue and likes, install [Spicetify](https://spicetify.app) and press **Settings → Spotify lyrics → Set up…**; without it Statusify still shows the song, with lyrics from LRCLIB. The [Linux guide](docs/linux.md) covers Wayland and X11, key bindings, the tray on GNOME, and building from source.
+You need the **desktop Discord app** and a desktop Spotify client. (Statusify looks for Discord's socket where the official app, its Flatpak and Snap, and Vesktop put it; the official app is the one it was tested with.) For Spotify's own lyrics, the queue and likes, install [Spicetify](https://spicetify.app) and press **Settings → Music players → Spotify → Set up…**; without it Statusify still shows the song, with lyrics from LRCLIB. The [Linux guide](docs/linux.md) covers Wayland and X11, key bindings, the tray on GNOME, and building from source.
 
 To check a download: `sha256sum -c SHA256SUMS.txt --ignore-missing` in the folder with the file and the release's `SHA256SUMS.txt`.
 
@@ -168,7 +172,7 @@ To check a download: `sha256sum -c SHA256SUMS.txt --ignore-missing` in the folde
 
 *Why that name?* Discord labels a Rich Presence activity with the name of the application that sent it, so a *Listening* activity reads **Listening to &lt;your application's name&gt;**. With **Song in the member list** on (the default) Statusify also asks Discord to show the song under your name in the member list instead of the application's name.
 
-**2. Connect Spotify.** Right after you save the Application ID, Statusify asks where you listen to music. Pick **Spotify** (for YouTube Music, see [below](#youtube-music)) and it shows the steps, ticking them off as they're done. Press **Set up (restarts Spotify)**. (If you skip it, the same button is under **Settings → Spotify lyrics → Set up…**, next to a line saying whether the lyrics connection is up.) Statusify installs [Spicetify](https://spicetify.app) if you don't have it and registers its lyrics bridge in Spotify by running a bundled PowerShell script, `setup-spicetify.ps1`, in a window that shows its progress. Two things to know:
+**2. Connect Spotify.** Right after you save the Application ID, Statusify asks where you listen to music. Pick **Spotify** (for YouTube Music, see [below](#youtube-music)) and it shows the steps, ticking them off as they're done. Press **Set up (restarts Spotify)**. (If you skip it, the same button is under **Settings → Music players → Spotify → Set up…**, next to a line saying whether the lyrics connection is up.) Statusify installs [Spicetify](https://spicetify.app) if you don't have it and registers its lyrics bridge in Spotify by running a bundled PowerShell script, `setup-spicetify.ps1`, in a window that shows its progress. Two things to know:
 - It finishes with `spicetify apply`, which patches Spotify's interface and **restarts Spotify**. Music stops for a few seconds, so do it between songs, not mid-chorus.
 - It runs as you, not as administrator. Spicetify refuses to run elevated, and it patches the per-user Spotify install.
 
@@ -180,7 +184,7 @@ To check a download: `sha256sum -c SHA256SUMS.txt --ignore-missing` in the folde
 
 YouTube Music has no official desktop app, so Statusify works with two free, open-source and unofficial ones: **[Pear Desktop](https://github.com/pear-devs/pear-desktop)** (the easier one to set up) and **[YouTube Music Desktop App](https://github.com/ytmdesktop/ytmdesktop)** (`ytmdesktop`). You need one of them installed; YouTube Music in a browser doesn't work.
 
-Do step 1 of [First run](#first-run) (the Discord application); you can skip Spotify's step 2 if you only use YouTube Music. Then pick **YouTube Music** on the first start, or press **Settings → YouTube Music → Set up…** any time. Statusify shows these steps and ticks them off:
+Do step 1 of [First run](#first-run) (the Discord application); you can skip Spotify's step 2 if you only use YouTube Music. Then pick **YouTube Music** on the first start, or press **Settings → Music players → YouTube Music → Set up…** any time. Statusify shows these steps and ticks them off:
 
 **With Pear Desktop**
 1. Install it from its [download page](https://github.com/pear-devs/pear-desktop/releases/latest) and open it.
@@ -201,7 +205,7 @@ Good to know:
 
 ### Riff
 
-[Riff](https://github.com/rootscripts/riff) is a free, open-source player for YouTube Music, SoundCloud and your own files. Do step 1 of [First run](#first-run), then pick **Riff** on the first start or press **Settings → Riff → Set up…**:
+[Riff](https://github.com/rootscripts/riff) is a free, open-source player for YouTube Music, SoundCloud and your own files. Do step 1 of [First run](#first-run), then pick **Riff** on the first start or press **Settings → Music players → Riff → Set up…**:
 
 1. Install Riff 0.8.2 or newer from its [download page](https://github.com/rootscripts/riff/releases/latest) and open it.
 2. Turn off Discord RPC in Riff's own settings, or both will show a status.
@@ -209,7 +213,7 @@ Good to know:
 
 ### Spotifast
 
-[Spotifast](https://github.com/crmne/spotifast) is a light, open-source Spotify app. It needs Spotify Premium to play music, but no Spicetify. Do step 1 of [First run](#first-run), then pick **Spotifast** on the first start or press **Settings → Spotify lyrics → Spotifast → Set up…**:
+[Spotifast](https://github.com/crmne/spotifast) is a light, open-source Spotify app. It needs Spotify Premium to play music, but no Spicetify. Do step 1 of [First run](#first-run), then pick **Spotifast** on the first start or press **Settings → Music players → Spotify → Spotifast → Set up…**:
 
 1. Install it from its [download page](https://spotifast.rocks/download/) and follow its own steps to connect your account.
 2. Close the normal Spotify app. While that one is open and set up with Statusify, your status follows it.
@@ -217,7 +221,7 @@ Good to know:
 
 ### After a Spotify update
 
-Spotify updates throw away Spicetify's changes, and the lyrics stop. Restarting Spotify won't bring them back, because Spotify runs the copy `spicetify apply` injected into its own files, not the extension file. Press **Settings → Spotify lyrics → Set up…** again: it's safe to repeat, and it re-applies the bridge (restarting Spotify).
+Spotify updates throw away Spicetify's changes, and the lyrics stop. Restarting Spotify won't bring them back, because Spotify runs the copy `spicetify apply` injected into its own files, not the extension file. Press **Settings → Music players → Spotify → Set up…** again: it's safe to repeat, and it re-applies the bridge (restarting Spotify).
 
 Statusify copies its bridge into Spicetify's `Extensions` folder every time it starts, so all that's missing is the apply. If you'd rather do just that yourself, in a normal PowerShell window (not an administrator one):
 
@@ -229,7 +233,7 @@ spicetify backup apply
 
 ### Updating
 
-**Settings → Updates → Check now** says whether a newer version exists and shows what's new in it. Statusify also checks in the background, every few hours at most; when it finds a newer version it opens the same dialog by itself, once for each version (*Later* closes it, and that version then shows only in Settings). To update, download the newer `Statusify-Setup.exe` from the [Releases page](https://github.com/KurepaBoss/Statusify/releases) and run it; a copy installed with `Statusify-Setup.exe` can also fetch the installer itself, check it against the published SHA-256 and run it. Your data lives outside the install folder, so it stays. On Linux an AppImage updates itself the same way (download, check, replace, restart); a `.deb`, `.rpm` or AUR package is updated by your package manager, and the dialog opens the release page.
+**Settings → Updates and data → Check now** says whether a newer version exists and shows what's new in it. Statusify also checks in the background, every few hours at most; when it finds a newer version it opens the same dialog by itself, once for each version (*Later* closes it, and that version then shows only in Settings). To update, download the newer `Statusify-Setup.exe` from the [Releases page](https://github.com/KurepaBoss/Statusify/releases) and run it; a copy installed with `Statusify-Setup.exe` can also fetch the installer itself, check it against the published SHA-256 and run it. Your data lives outside the install folder, so it stays. On Linux an AppImage updates itself the same way (download, check, replace, restart); a `.deb`, `.rpm` or AUR package is updated by your package manager, and the dialog opens the release page.
 
 ---
 
@@ -248,7 +252,7 @@ For Discord, Statusify uses the same Rich Presence feature that games use to sho
 No, only on Windows and Linux PCs. While it runs on your PC, friends can still see your status from their phones.
 
 **Does it work with Apple Music or SoundCloud?**
-SoundCloud works through [Riff](https://github.com/rootscripts/riff), a free player ([how to set it up](#riff)). The Apple Music app for Windows should work if you choose **Settings → Spotify lyrics → Without Spicetify → Any music player**, but nobody has tested it yet. Tell us if it does. Neither works in the browser.
+SoundCloud works through [Riff](https://github.com/rootscripts/riff), a free player ([how to set it up](#riff)). The Apple Music app for Windows should work if you choose **Settings → Music players → Spotify → Without Spicetify → Any music player**, but nobody has tested it yet. Tell us if it does. Neither works in the browser.
 
 **Can other people see the buttons under my status?**
 Yes. Discord hides your own buttons from you, but your friends see them.
@@ -260,16 +264,16 @@ No. You need one of two free apps, Pear Desktop or YouTube Music Desktop App. [H
 Discord shows your status under the name of an application, and Statusify doesn't come with a shared one. Making one is free and takes about a minute. [Here are the steps](#first-run).
 
 **It's stuck on connecting to Spotify. What do I do?**
-Check that your Spotify is from [spotify.com](https://www.spotify.com/download/) and not from the Microsoft Store, because that one doesn't work. Then close Spotify fully, open it again and press **Settings → Spotify lyrics → Set up…**.
+Check that your Spotify is from [spotify.com](https://www.spotify.com/download/) and not from the Microsoft Store, because that one doesn't work. Then close Spotify fully, open it again and press **Settings → Music players → Spotify → Set up…**.
 
 **I press "Install update", Statusify closes, and it's still the old version. What now?**
 That's a bug on Windows in version 3.5.1 and older. Quit Statusify, then download and run [Statusify-Setup.exe](https://github.com/KurepaBoss/Statusify/releases/latest/download/Statusify-Setup.exe) once. It installs over the old version and keeps your settings. After that, the button works.
 
 **The lyrics are spelled backwards. How do I fix it?**
-Update to the newest version (**Settings → Updates → Check now**), then restart Spotify.
+Update to the newest version (**Settings → Updates and data → Check now**), then restart Spotify.
 
 **The lyrics stopped after Spotify updated. How do I fix it?**
-Press **Settings → Spotify lyrics → Set up…** again. Spotify updates remove the part that sends the lyrics, and this puts it back.
+Press **Settings → Music players → Spotify → Set up…** again. Spotify updates remove the part that sends the lyrics, and this puts it back.
 
 **The lyrics are too early or too late. Can I change that?**
 Yes, with **Delay** at the bottom of the Lyrics page. Press **−** if they come too late and **+** if they come too early. Hold Shift while you click to change it for every song.
@@ -305,7 +309,7 @@ Spotify + Spicetify ──[ lyrics-bridge.js ]──► ws://127.0.0.1:8765 ─�
 
 ## ⚙️ Your data
 
-Statusify keeps its files in `%APPDATA%\Statusify`. If Statusify finds its data next to the exe instead, it uses that (a portable setup), and the `STATUSIFY_DATA_DIR` environment variable overrides both. **Settings → Diagnostics → Data folder** shows the folder in use and opens it.
+Statusify keeps its files in `%APPDATA%\Statusify`. If Statusify finds its data next to the exe instead, it uses that (a portable setup), and the `STATUSIFY_DATA_DIR` environment variable overrides both. **Settings → Updates and data → Data folder** shows the folder in use and opens it.
 
 | File | What it is |
 | --- | --- |
@@ -314,7 +318,7 @@ Statusify keeps its files in `%APPDATA%\Statusify`. If Statusify finds its data 
 | `history.db` | Listening history, the lyrics cache and lyrics you picked by hand (SQLite). |
 | `translations.db` | Cached romanisations and translations of lyric lines. |
 | `np_timing.db` | Word timing saved by versions before 3.5.1. |
-| `statusify-rs.log` | The diagnostic log, also readable under **Settings → Diagnostics → Log**. |
+| `statusify-rs.log` | The diagnostic log, also readable under **Settings → Updates and data → Log**. |
 | `.artcache\` | Cover art, so a song's cover isn't downloaded twice. |
 | `exports\` | Lyrics you export as `.lrc` or `.txt`. |
 
@@ -334,11 +338,11 @@ The Microsoft WebView2 engine keeps its own browser cache separately, under `%LO
 **Discord shows the song, but not the lyrics.** That's Discord's own Spotify status, which can cover Statusify's. You can tell by the small Spotify logo next to *Listening to Spotify*. In Discord's settings, open **Connections** (some versions say *Connected Apps*), find Spotify and turn off **Display Spotify as your status**. Spotify can stay linked.
 
 **The Spotify dot is dark, or there are no lyrics at all.** The bridge isn't connected. It's usually one of these:
-- Spotify was updated. See [After a Spotify update](#after-a-spotify-update). **Settings → Spotify lyrics** shows whether the connection is up.
+- Spotify was updated. See [After a Spotify update](#after-a-spotify-update). **Settings → Music players → Spotify** shows whether the connection is up.
 - You have the Microsoft Store version of Spotify, which Spicetify can't patch. Replace it with the one from spotify.com.
 - To see whether the bridge is alive, open Spotify's DevTools (`Ctrl+Shift+I`; run `spicetify enable-devtools` and apply if it doesn't open) and look for `[LyricsBridge] Connected.` in the Console tab.
 
-**YouTube Music isn't found.** **Settings → YouTube Music → Connection** says what's missing. *Not found*: open your app and turn on **Plugins → API Server** (Pear Desktop) or **Settings → Integrations → Companion server** (YouTube Music Desktop App); there, also turn on **Enable companion authorization**. *Waiting for you*: press **Allow** in the app. *Not allowed*: turn **Use YouTube Music** off and on, and you're asked again.
+**YouTube Music isn't found.** **Settings → Music players → YouTube Music → Connection** says what's missing. *Not found*: open your app and turn on **Plugins → API Server** (Pear Desktop) or **Settings → Integrations → Companion server** (YouTube Music Desktop App); there, also turn on **Enable companion authorization**. *Waiting for you*: press **Allow** in the app. *Not allowed*: turn **Use YouTube Music** off and on, and you're asked again.
 
 **"Port 8765 is in use".** Another program has the bridge's port, most likely the old Python Statusify or a second copy of this one. Quit it from its tray icon. Statusify never takes the port by force.
 
@@ -352,7 +356,7 @@ The Microsoft WebView2 engine keeps its own browser cache separately, under `%LO
 
 **The window is gone.** With *Close to the tray* on, closing the window keeps Statusify running. Click the tray icon, or launch Statusify again; the running copy comes forward.
 
-**Something else.** **Settings → Diagnostics → Log** shows what Statusify has been doing, including the bridge's connection events and lyric lookups (prefixed `[Bridge]`). Please attach it when you open an [issue](https://github.com/KurepaBoss/Statusify/issues).
+**Something else.** **Settings → Updates and data → Log** shows what Statusify has been doing, including the bridge's connection events and lyric lookups (prefixed `[Bridge]`). Please attach it when you open an [issue](https://github.com/KurepaBoss/Statusify/issues).
 
 ---
 
@@ -384,7 +388,7 @@ Everything Statusify records stays on your PC: your history, your lyrics cache, 
 | Cover art | An image address on Spotify's CDN (`i.scdn.co`), as the bridge reports it, on Google's for YouTube Music, as its app reports it, or the link you gave under **Your own picture** | A plain download of the image | For each new song, for the window's colours; the queue, History and Stats lists and the Wrapped image load covers the same way. Saved in `.artcache` |
 | Cover lookup | `itunes.apple.com` (Apple's public iTunes search), and the image address it gives | The main artist and the title, as a search | Only on Windows, for each new song read from Windows' media controls: they come with no cover Discord could show. Off with **Without Spicetify → Off** |
 | Riff | Riff on your own PC (`127.0.0.1:48321`) | A plain question what is playing | Once a second, only while **Use Riff** is on |
-| Update check | `api.github.com`, this repository's public releases list | A plain request that names Statusify and its version (no account, no ID) | In the background, at most every few hours while Statusify runs, and when you press **Check now** under **Settings → Updates** |
+| Update check | `api.github.com`, this repository's public releases list | A plain request that names Statusify and its version (no account, no ID) | In the background, at most every few hours while Statusify runs, and when you press **Check now** under **Settings → Updates and data** |
 | Translation | `translate.googleapis.com` (Google Translate's web endpoint) | The lyric lines of the current song | Only if **Under each line** is on: every line for Translated or Both, and for Romanised only the lines it can't romanise offline (anything but Hangul, Cyrillic and Greek). Results are cached in `translations.db` |
 | Installing an update | This repository's release on `github.com` | A plain download of the installer and `SHA256SUMS.txt`; the installer is only run if its checksum matches | Only when you choose to install an update |
 | Your Discord status | The Discord desktop app on your PC, through its local pipe | The title, artist, album, cover URL, the current lyric line and the song's progress, all artists, a link to the track on Spotify, YouTube Music or SoundCloud, and the two buttons unless you've switched them off | While a song plays and sharing is on. Discord then shows it to others. Statusify itself never contacts Discord's servers |

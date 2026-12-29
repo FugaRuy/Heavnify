@@ -9,7 +9,7 @@ yours, please open an [issue](https://github.com/KurepaBoss/Statusify/issues).
 
 | Package | How |
 | --- | --- |
-| AppImage | Download `Statusify.AppImage` from the [latest release](https://github.com/KurepaBoss/Statusify/releases/latest), `chmod +x Statusify.AppImage`, run it. It can update itself (Settings → Updates). |
+| AppImage | Download `Statusify.AppImage` from the [latest release](https://github.com/KurepaBoss/Statusify/releases/latest), `chmod +x Statusify.AppImage`, run it. It can update itself (Settings → Updates and data). |
 | `.deb` | `sudo apt install ./Statusify_<version>_amd64.deb` |
 | `.rpm` | `sudo dnf install ./Statusify-<version>-1.x86_64.rpm` |
 | Arch | `packaging/aur/statusify-bin` in this repository holds a PKGBUILD that repackages the `.deb`: `makepkg -si` in that folder. |
@@ -28,7 +28,7 @@ To check a download, put the release's `SHA256SUMS.txt` beside it and run
 **With Spicetify** (recommended) Statusify gets everything: Spotify's own
 synced lyrics, the queue, the like button, and changes within
 a millisecond. Install [Spicetify](https://spicetify.app) first, then press
-**Settings → Spotify lyrics → Set up…**. A terminal opens (your `$TERMINAL`,
+**Settings → Music players → Spotify → Set up…**. A terminal opens (your `$TERMINAL`,
 else the first terminal emulator found), adds Statusify's bridge to Spicetify's
 extensions, keeping the ones you have, and runs `spicetify apply`, which
 restarts Spotify. After a Spotify update, press it again.
@@ -42,7 +42,7 @@ not. This is automatic: it starts a few seconds after Statusify finds no
 bridge, and stops the moment the bridge connects. A Spotify track gets the same
 id either way, so history, pinned lyrics and per-song offsets carry over.
 
-**Settings → Spotify lyrics → Without Spicetify** chooses what may be read:
+**Settings → Music players → Spotify → Without Spicetify** chooses what may be read:
 
 - **Spotify only** (the default): Spotify clients, including
   [Spotifast](https://github.com/crmne/spotifast), ncspot, psst and Spotube.
@@ -131,7 +131,7 @@ To start without touching Discord at all, for testing:
 - **Tray.** The icon uses the StatusNotifier protocol. GNOME needs the
   *AppIndicator and KStatusNotifierItem Support* extension to show it; without
   a tray, closing the window quits instead of hiding.
-- **Start at login** (Settings → Window and startup) writes
+- **Start at login** (Settings → Window and shortcuts) writes
   `~/.config/autostart/StatusifyDesktop.desktop`.
 - **Data and the log** are in `$XDG_DATA_HOME/statusify` (normally
   `~/.local/share/statusify`): `statusify.cfg`, `history.db`, `.env` (your

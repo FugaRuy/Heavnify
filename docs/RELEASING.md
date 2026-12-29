@@ -71,7 +71,7 @@ and compiles everything with LTO, so allow most of the 90-minute limit.
   Windows starts" entry (`HKCU\...\Run\StatusifyDesktop`), which would otherwise
   point at a deleted program.
 - It does not install Spicetify or the lyrics bridge, and does not remove them
-  again. The app offers that itself (Settings > Spotify lyrics > Set up), because
+  again. The app offers that itself (Settings > Music players > Spotify > Set up), because
   setting it up restarts Spotify.
 
 ## Where the app keeps its data
@@ -84,7 +84,7 @@ says which one was chosen:
    there (portable mode: a setup that keeps its data beside the exe keeps working);
 3. `%APPDATA%\Statusify`.
 
-Nothing is ever moved or copied between them. Settings > Diagnostics shows the
+Nothing is ever moved or copied between them. Settings > Updates and data shows the
 folder and opens it. A person coming from the Python app starts with an empty
 `%APPDATA%\Statusify`; its `history.db`, `statusify.cfg` and `.env` (same formats)
 can be copied there by hand while neither app is running.

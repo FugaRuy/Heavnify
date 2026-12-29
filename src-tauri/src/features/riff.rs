@@ -1,4 +1,4 @@
-//! Settings → Other players → Riff: runs the client (crate::riff).
+//! Settings → Music players → Riff: runs the client (crate::riff).
 
 use super::{Ctx, Feature};
 use std::sync::Arc;

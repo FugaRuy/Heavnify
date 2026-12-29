@@ -1,6 +1,6 @@
 <#
     Installs Spicetify (if needed) and wires Statusify's lyrics bridge into
-    Spotify. Run by Statusify itself (Settings > Spotify lyrics > Set up, or by
+    Spotify. Run by Statusify itself (Settings > Music players > Spotify > Set up, or by
     clicking the repair message on the Lyrics page); also safe to run by hand, and
     safe to re-run — every step checks before it acts, so it doubles as a repair
     tool after a Spotify update wipes Spicetify.

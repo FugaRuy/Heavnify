@@ -10,7 +10,7 @@
 
 import * as L from "./now_logic";
 
-const NO_DRAG = "button, a, input, textarea, select, [role=slider], .np-seek, .np-panel, .np-menu, [data-nodrag]";
+const NO_DRAG = "button, a, input, textarea, select, summary, [role=slider], .np-seek, .np-panel, .np-menu, [data-nodrag]";
 
 let started = false;
 

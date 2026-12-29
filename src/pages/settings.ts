@@ -7,6 +7,7 @@ import { call, onSnapshot, player, position, seek, type Snapshot } from "../api"
 import { getPrefs, initTheme, onPrefs, refreshPrefs, setPrefs, type Prefs } from "./settings_theme";
 import { availableText, changelogText, checkFailedMessage, checkMessage, installLabel, shouldAutoShow, updateDescription, type CheckResult, type UpdateInfo } from "./settings_update";
 import { PLAYER_NAMES, guideStatus, guideSteps, type GuideState, type Player } from "./settings_guide";
+import { type SettingsPage, arrow, settingsLayout } from "./settings_layout";
 import "./settings.css";
 
 initTheme();
@@ -180,7 +181,17 @@ function field(get: () => string, save: (v: string) => unknown, cls = "", placeh
   });
 }
 
-type Row = { title?: string; desc?: string | (() => string); ctl?: Node; full?: Node; note?: () => string };
+type Row = {
+  title?: string; desc?: string | (() => string); ctl?: Node; full?: Node; note?: () => string;
+  /** Full-width controls that belong to this row. */
+  under?: Node[];
+  /** Hides the row while false. */
+  show?: () => boolean;
+  /** Words people may search for that are not in the text. */
+  find?: string;
+};
+/** Rows by name, so a page can pick them in any order. */
+const named = <K extends string>(rows: Record<K, Row>) => rows;
 function card(rows: Row[]): HTMLElement {
   const c = h("div", "set-card");
   for (const r of rows) {
@@ -206,12 +217,57 @@ function card(rows: Row[]): HTMLElement {
         }),
       );
     }
-    c.append(h("div", "set-row", left, r.ctl ? h("div", "set-ctl", r.ctl) : null));
+    const row = h("div", "set-row", left, r.ctl ? h("div", "set-ctl", r.ctl) : null);
+    if (r.find) row.dataset.find = r.find;
+    const parts = [row, ...(r.under ?? []).map((u) => h("div", "set-full", u))];
+    c.append(...parts);
+    const visible = r.show;
+    if (visible) for (const part of parts) reg(part, (el) => (el.hidden = !visible()));
   }
   return c;
 }
 
-const section = (title: string, sub?: string) => h("div", "set-section", h("h2", "", title), sub ? h("p", "", sub) : null);
+const heading = (title: string, sub = "") => h("div", "set-head", h("h2", "", title), sub && h("p", "", sub));
+/** A group that stays closed until it is needed; `state` shows on its right. */
+function fold(title: string, sub: string, body: Node, state?: () => string): HTMLElement {
+  const right = h("em");
+  if (state) reg(right, (el) => {
+    el.textContent = state();
+    el.classList.toggle("ok", state() === "Connected");
+  });
+  return h("details", "set-fold", h("summary", "", h("span", "", h("b", "", title), h("small", "", sub)), right, arrow()), body);
+}
+
+/** Choose one from a list. */
+function pick(label: string, options: () => [value: string, name: string][], get: () => string, choose: (v: string) => unknown): HTMLElement {
+  const s = h("select", "set-select");
+  s.setAttribute("aria-label", label);
+  let drawn = "";
+  s.addEventListener("change", async () => {
+    try {
+      await choose(s.value);
+    } catch (e) {
+      fail(e);
+    }
+    syncAll();
+  });
+  return reg(s, (el) => {
+    const now = get();
+    // A saved value that isn't on the list (a font since removed) still shows.
+    const list = options();
+    if (!list.some(([v]) => v === now)) list.unshift([now, now]);
+    const key = JSON.stringify(list);
+    if (key !== drawn) {
+      drawn = key;
+      el.replaceChildren(...list.map(([v, name]) => {
+        const o = h("option", "", name);
+        o.value = v;
+        return o;
+      }));
+    }
+    el.value = now;
+  });
+}
 
 // ── helpers over backend state ───────────────────────────────────
 const core = () => (snap?.extras?.core ?? {}) as Record<string, any>;
@@ -386,24 +442,22 @@ function build(): HTMLElement {
   const page = h("div", "set");
   toastEl = h("div", "set-toast");
   toastEl.setAttribute("role", "status");
-  page.append(h("div", "set-title-block", h("h1", "", "Settings"), h("p", "", "Changes save as you make them.")));
 
   // Banner: no Discord App ID, or a changed one waiting for a restart.
   const bannerText = h("span");
-  const bannerBtn = btn("Restart now", () => void restartNow(), "primary");
-  page.append(
-    reg(h("div", "set-banner", bannerText, bannerBtn), (el) => {
-      const missing = shell.app_id_set === false;
-      const disabled = shell.rpc_disabled === true;
-      el.hidden = !(disabled || missing || shell.needs_restart === true);
-      bannerText.textContent = disabled
-        ? "Discord sharing is off for this launch. Open Spotify and play a song to see lyrics."
-        : missing
-        ? "No Discord Application ID yet, so your status is off. Add one under Discord below."
-        : "The saved Discord Application ID is not the one in use yet. Press Reconnect under Discord, or restart Statusify.";
-      bannerBtn.hidden = disabled || missing;
-    }),
-  );
+  const bannerBtn = btn("", () => (shell.app_id_set === false ? appIdDialog(false) : void restartNow()), "primary");
+  const appIdBanner = reg(h("div", "set-banner", bannerText, bannerBtn), (el) => {
+    const missing = shell.app_id_set === false;
+    const disabled = shell.rpc_disabled === true;
+    el.hidden = !(disabled || missing || shell.needs_restart === true);
+    bannerText.textContent = disabled
+      ? "Discord sharing is off for this launch. Open Spotify and play a song to see lyrics."
+      : missing
+      ? "No Discord Application ID yet, so your status is off."
+      : "The saved Discord Application ID is not the one in use yet. Press Reconnect under Discord, or restart Statusify.";
+    bannerBtn.hidden = disabled;
+    bannerBtn.textContent = missing ? "Add it…" : "Restart now";
+  });
 
   // Banner: a newer release exists.
   const updText = h("span");
@@ -411,13 +465,11 @@ function build(): HTMLElement {
     const u = update();
     if (u) updateDialog(u);
   }, "primary");
-  page.append(
-    reg(h("div", "set-banner", updText, updBtn), (el) => {
-      const u = update();
-      el.hidden = !u;
-      if (u) updText.textContent = `${availableText(u)} ${youHave()}`.trim();
-    }),
-  );
+  const updateBanner = reg(h("div", "set-banner", updText, updBtn), (el) => {
+    const u = update();
+    el.hidden = !u;
+    if (u) updText.textContent = `${availableText(u)} ${youHave()}`.trim();
+  });
 
   // ── Lyrics ──
   const track = () => !!snap?.track;
@@ -441,18 +493,12 @@ function build(): HTMLElement {
   };
   const overlayHotkey = () => String(shell.hotkeys?.overlay || "").trim();
   const overlayOn = () => (typeof windowsState().overlay === "boolean" ? !!windowsState().overlay : !!P().overlay_enabled);
-  const stepLang = async (d: number) => {
-    const codes = languages.map((l) => l.code);
-    if (!codes.length) return;
-    const i = Math.max(0, codes.indexOf(String(P().translate_to)));
-    await setPref("translate_to", codes[(i + d + codes.length) % codes.length]).catch(fail);
-    syncAll();
-  };
   const nudgeOverlay = (d: number) => () => void setPref("overlay_size", Number(P().overlay_size ?? 30) + d).then(syncAll, fail);
-  const lyricsCard = card([
-    {
+  const lyricRows = named({
+    offset: {
       title: "Offset for this track",
-      desc: "Shifts the timing of the song that's playing, like the Lyrics page's delay stepper. Shift-click that stepper to change the global delay instead.",
+      desc: "For lyrics that come too early or too late. To shift every song, shift-click the delay on the Lyrics page.",
+      find: "delay sync timing",
       ctl: group(
         btn("−250", needTrack(() => call("core", "nudge_track_offset", { delta_ms: -250 }))),
         value(offsetText, 96, () => track() && ownOffset()),
@@ -460,20 +506,20 @@ function build(): HTMLElement {
         btn("Reset", needTrack(() => call("core", "set_track_offset", { ms: null })), "ghost"),
       ),
     },
-    { title: "Search LRCLIB as a fallback", desc: "Used when Spotify has no lyrics for a song, and for all YouTube Music lyrics.", ctl: prefSwitch("lrclib_fallback") },
-    {
+    lrclib: { title: "Search LRCLIB as a fallback", desc: "Used when Spotify has no lyrics for a song, and for all YouTube Music lyrics.", ctl: prefSwitch("lrclib_fallback") },
+    overlay: {
       title: "Desktop overlay",
       desc: () => "Shows the current line over other windows and borderless games. Clicks pass through it." + (overlayHotkey() ? ` Toggle with ${overlayHotkey()}.` : ""),
       ctl: sw(overlayOn, async (want) => {
         if (want !== overlayOn()) await call("windows", "toggle_overlay");
       }),
     },
-    { title: "Overlay: show the next line", ctl: prefSwitch("overlay_next_line") },
-    {
+    overlayNext: { title: "Overlay: show the next line", ctl: prefSwitch("overlay_next_line") },
+    overlaySize: {
       title: "Overlay text size",
       ctl: group(btn("A−", nudgeOverlay(-2)), value(() => String(P().overlay_size ?? 30), 48, () => P().overlay_size !== 30), btn("A+", nudgeOverlay(2))),
     },
-    {
+    overlayPosition: {
       title: "Overlay position",
       desc: "Unlock, drag it where you want it, then Lock (or double-click it).",
       ctl: group(
@@ -483,20 +529,13 @@ function build(): HTMLElement {
         }),
       ),
     },
-    { title: "Under each line", desc: "Romanised text for non-Latin scripts, a translation, or both. Translations come from Google Translate and are kept for replays." },
-    { full: seg([["Off", "off"], ["Romanised", "rom"], ["Translated", "tr"], ["Both", "both"]], () => String(P().lyric_subline || "off"), (k) => setPref("lyric_subline", k), true) },
-    {
+    subline: { title: "Under each line", find: "romaji romanized translation", desc: "Romanised text for non-Latin scripts, a translation, or both. Translations come from Google Translate and are kept for replays.", under: [seg([["Off", "off"], ["Romanised", "rom"], ["Translated", "tr"], ["Both", "both"]], () => String(P().lyric_subline || "off"), (k) => setPref("lyric_subline", k), true)] },
+    translateTo: {
       title: "Translate to",
-      ctl: group(
-        btn("‹", () => void stepLang(-1)),
-        value(() => {
-          const c = String(P().translate_to || "auto");
-          return c === "auto" ? `Auto (${langName(sysLang())})` : langName(c);
-        }, 120),
-        btn("›", () => void stepLang(1)),
-      ),
+      find: "language",
+      ctl: pick("Translate to", () => languages.map((l) => [l.code, l.code === "auto" ? `Auto (${langName(sysLang())})` : l.name]), () => String(P().translate_to || "auto"), (v) => setPref("translate_to", v)),
     },
-  ]);
+  });
 
   // ── Appearance ──
   const swatch = h("input", "set-swatch");
@@ -507,39 +546,32 @@ function build(): HTMLElement {
   reg(swatch, (el) => {
     if (document.activeElement !== el) el.value = String(P().accent_color || "#1db954");
   });
-  const stepFont = async (d: number) => {
-    const i = Math.max(0, fonts.indexOf(String(P().lyric_font)));
-    await setPref("lyric_font", fonts[(i + d + fonts.length) % fonts.length]).catch(fail);
-    syncAll();
-  };
-  // The name is drawn in its own font, so a change shows at once.
-  const fontName = value(() => String(P().lyric_font || "Segoe UI"), 110);
-  reg(fontName, (el) => (el.style.fontFamily = `"${String(P().lyric_font || "Segoe UI")}", "Segoe UI", sans-serif`));
   const SIZES: [string, number][] = [["Small", -2], ["Default", 0], ["Large", 4], ["Huge", 8]];
   const nearestSize = () => {
     const b = Number(P().lyric_font_boost) || 0;
     return String(SIZES.reduce((a, s) => (Math.abs(s[1] - b) < Math.abs(a[1] - b) ? s : a))[1]);
   };
-  const appearance = card([
-    { title: "Theme", ctl: seg([["Dark", "dark"], ["Light", "light"]], () => (P().dark_mode === false ? "light" : "dark"), (k) => setPref("dark_mode", k === "dark")) },
-    { title: "Colours from the album art", desc: "The window and the moving background take their colours from the cover.", ctl: prefSwitch("album_tint") },
-    { title: "Accent colour", desc: "Used when album colours are off.", ctl: swatch },
-    { title: "Motion", desc: "Moving background, gliding lyrics and animated controls. Turn off to save CPU or reduce motion.", ctl: prefSwitch("animations") },
-    {
-      title: "Performance",
+  const lookRows = named({
+    theme: { title: "Theme", find: "dark light mode", ctl: seg([["Dark", "dark"], ["Light", "light"]], () => (P().dark_mode === false ? "light" : "dark"), (k) => setPref("dark_mode", k === "dark")) },
+    tint: { title: "Colours from the album art", find: "color cover tint", desc: "The window and the moving background take their colours from the cover.", ctl: prefSwitch("album_tint") },
+    accent: { title: "Accent colour", find: "color", desc: "Used when album colours are off.", ctl: swatch },
+    motion: { title: "Motion", find: "animation", desc: "Moving background, gliding lyrics and animated controls. Turn off to save CPU or reduce motion.", ctl: prefSwitch("animations") },
+    performance: {
+      title: "Performance", find: "cpu slow lag fps",
       desc: "Auto measures how long each frame takes and eases off on slower PCs. Fast keeps the background still.",
       ctl: seg([["Auto", "auto"], ["Smooth", "high"], ["Fast", "low"]], () => String(P().render_quality || "auto"), (k) => setPref("render_quality", k)),
     },
-    {
+    font: {
       title: "Lyric font",
       desc: "Japanese, Korean, emoji and other scripts keep their own fonts.",
-      ctl: group(btn("‹", () => void stepFont(-1)), fontName, btn("›", () => void stepFont(1))),
+      find: "typeface",
+      ctl: pick("Lyric font", () => fonts.map((f) => [f, f]), () => String(P().lyric_font || "Segoe UI"), (v) => setPref("lyric_font", v)),
     },
-    { title: "Lyric size", ctl: seg(SIZES.map(([n, v]) => [n, String(v)] as [string, string]), nearestSize, (k) => setPref("lyric_font_boost", Number(k))) },
-    { title: "React to the beat", desc: "The background swells gently on each beat when Spotify shares beat data. Smooth quality only.", ctl: prefSwitch("beat_react") },
-  ]);
+    size: { title: "Lyric size", ctl: seg(SIZES.map(([n, v]) => [n, String(v)] as [string, string]), nearestSize, (k) => setPref("lyric_font_boost", Number(k))) },
+    beat: { title: "React to the beat", desc: "The background swells gently on each beat when Spotify shares beat data. Smooth quality only.", ctl: prefSwitch("beat_react") },
+  });
 
-  // ── Playback: sleep timer ──
+  // ── Sleep timer (home) ──
   const customInput = h("input", "set-input narrow");
   customInput.type = "text";
   customInput.value = "45";
@@ -596,26 +628,16 @@ function build(): HTMLElement {
     },
     true,
   );
-  const playback = card([
-    {
-      title: "Sleep timer",
-      desc: "Pause Spotify after a while, or when this song ends (Song). Forgotten when Statusify closes.",
-      ctl: value(() => String(core().sleep_label || "Off"), 72, () => !!core().sleep_label),
-    },
-    { full: sleepSeg },
-    { full: customRow },
-  ]);
-
   // ── Window and startup ──
-  const windowCard = card([
-    { title: "Always on top", desc: "Ctrl+T", ctl: prefSwitch("always_on_top") },
-    { title: "Close to the tray", desc: "Closing the window keeps Statusify and your Discord status running.", ctl: prefSwitch("close_to_tray") },
-    { title: "Start minimised to the tray", ctl: prefSwitch("start_minimized") },
-    { title: "Fade the mini player", desc: "It turns see-through when the mouse isn't on it. Switch this off to keep it fully visible.", ctl: prefSwitch("mini_fade") },
-    { title: "Lock the mini player", desc: "It stays where it is. Its buttons still work.", ctl: prefSwitch("mini_locked") },
-    { title: "Show the mini player in OBS", desc: "Lets OBS find it in Window Capture. It may also show up in Alt+Tab.", ctl: prefSwitch("mini_capture") },
-    {
-      title: "Launch at sign-in",
+  const windowRows = named({
+    onTop: { title: "Always on top", desc: "Ctrl+T", ctl: prefSwitch("always_on_top") },
+    closeToTray: { title: "Close to the tray", desc: "Closing the window keeps Statusify and your Discord status running.", ctl: prefSwitch("close_to_tray") },
+    startMinimised: { title: "Start minimised to the tray", ctl: prefSwitch("start_minimized") },
+    miniFade: { title: "Fade the mini player", find: "transparent opacity", desc: "It turns see-through when the mouse isn't on it. Switch this off to keep it fully visible.", ctl: prefSwitch("mini_fade") },
+    miniLock: { title: "Lock the mini player", desc: "It stays where it is. Its buttons still work.", ctl: prefSwitch("mini_locked") },
+    miniObs: { title: "Show the mini player in OBS", desc: "Lets OBS find it in Window Capture. It may also show up in Alt+Tab.", ctl: prefSwitch("mini_capture"), show: () => !isLinux() /* OBS lists windows this way only on Windows */ },
+    autostart: {
+      title: "Launch at sign-in", find: "autostart startup boot login",
       desc: "Starts Statusify when you sign in. This switch is separate from the old Python Statusify's.",
       ctl: sw(() => !!shell.autostart, async (v) => {
         const before = !!shell.autostart;
@@ -628,8 +650,9 @@ function build(): HTMLElement {
         }
       }),
     },
-    {
+    legacy: {
       title: "The old Statusify also starts with Windows",
+      show: () => !!shell.legacy_startup,
       desc: "Both would start at sign-in and compete for the connection to Spotify; only one can work at a time.",
       ctl: btn("Turn off the old one", () => void call("shell", "remove_legacy_startup").then((r: any) => {
         shell.legacy_startup = !!r?.legacy_startup;
@@ -637,15 +660,9 @@ function build(): HTMLElement {
         syncAll();
       }, fail)),
     },
-    { title: "Window position", desc: "Move the window back to the centre of the screen.", ctl: btn("Centre", () => void call("shell", "center_window").catch(fail)) },
-    { title: "Desktop shortcut", ctl: btn("Create", () => void call("shell", "create_shortcut").then(() => toast("Shortcut created on the Desktop"), fail)) },
-  ]);
-  // OBS lists windows this way only on Windows.
-  const obsRow = [...windowCard.querySelectorAll<HTMLElement>(".set-row")].find((r) => r.textContent?.startsWith("Show the mini player in OBS"));
-  if (obsRow) reg(obsRow, (el) => (el.hidden = isLinux()));
-  const legacyRow = [...windowCard.querySelectorAll<HTMLElement>(".set-row")].find((r) => r.textContent?.startsWith("The old Statusify"));
-  if (legacyRow) reg(legacyRow, (el) => (el.hidden = !shell.legacy_startup));
-
+    position: { title: "Window position", desc: "Move the window back to the centre of the screen.", ctl: btn("Centre", () => void call("shell", "center_window").catch(fail)) },
+    shortcut: { title: "Desktop shortcut", ctl: btn("Create", () => void call("shell", "create_shortcut").then(() => toast("Shortcut created on the Desktop"), fail)) },
+  });
   // ── Discord ──
   let selectedProfile = "";
   const profiles = (): { name: string; app_id: string; active: boolean }[] => shell.profiles ?? [];
@@ -886,9 +903,6 @@ function build(): HTMLElement {
   const badgeItems = [{ id: "off", name: "None", file: "" }, ...BADGES, { id: "custom", name: "My own", file: "" }];
   const badgeGrid = pickGrid("Badge", badgeItems, (b) => b.name, (b) => (b.file ? badgeImg(b.file) : h("span", "set-badge none", b.id === "off" ? "–" : "+")),
     (b) => String(P().status_badge || "off") === b.id, (b) => setPref("status_badge", b.id), true);
-  const hideUnless = (c: HTMLElement, from: number, count: number, show: () => boolean) => {
-    for (const row of ([...c.children] as HTMLElement[]).slice(from, from + count)) reg(row, (el) => (el.hidden = !show()));
-  };
   // A picture link: loaded here too, so one that isn't a picture shows at once.
   const pictureField = (key: string) => {
     let note = "";
@@ -924,43 +938,38 @@ function build(): HTMLElement {
     { title: "Use someone's look", desc: "You see it before it changes anything.", ctl: group(btn("Open file…", () => lookPicker.click()), btn("Paste…", pasteLook), lookPicker) },
   ]);
   const styleCard = card([
-    { title: "Fonts and symbols for", desc: fontNames },
+    { title: "Fonts and symbols", desc: fontNames },
     { full: seg([["Lyrics", "lyrics"], ["Song and artist", "song"]], () => styleFor, (k) => { styleFor = k; }, true) },
     { full: fontGrid },
-    { title: "Symbols" },
+    { title: "Symbols", find: "decoration" },
     { full: symbolGrid },
     { full: h("p", "set-hint", "Fonts work for a-z letters. Discord has no real fonts, so these are special letters: a few old phones show them as boxes, and screen readers can't read them.") },
   ]);
-  const layoutCard = card([
-    { title: "Comes first" },
-    { full: layoutSeg("first", [["Song", "title"], ["Artist", "artist"]]) },
-    { title: "Between song and artist" },
-    { full: layoutSeg("between", SEPARATORS) },
-    { title: "Lyric position" },
-    { full: layoutSeg("lyric", [["Below the song", "below"], ["Above the song", "above"]]) },
-    { title: "Show every artist", desc: "Name everyone on the song, not only the first artist.", ctl: prefSwitch("all_artists") },
-    { title: "Long lyrics on two lines", desc: "Discord cuts long text off with \"…\". The rest of the lyric goes where the album name is.", ctl: prefSwitch("wrap_lyrics") },
-    { title: "Show the album name", desc: "On the last line of your status, when no lyric needs it. Turn it off if you keep mistaking it for a lyric.", ctl: prefSwitch("show_album") },
-    {
+  const layoutRows = named({
+    first: { title: "Comes first", under: [layoutSeg("first", [["Song", "title"], ["Artist", "artist"]])] },
+    between: { title: "Between song and artist", under: [layoutSeg("between", SEPARATORS)] },
+    lyric: { title: "Lyric position", under: [layoutSeg("lyric", [["Below the song", "below"], ["Above the song", "above"]])] },
+    artists: { title: "Show every artist", desc: "Name everyone on the song, not only the first artist.", ctl: prefSwitch("all_artists") },
+    wrap: { title: "Long lyrics on two lines", desc: "Discord cuts long text off with \"…\". The rest of the lyric goes where the album name is.", ctl: prefSwitch("wrap_lyrics") },
+    album: { title: "Show the album name", desc: "On the last line of your status, when no lyric needs it. Turn it off if you keep mistaking it for a lyric.", ctl: prefSwitch("show_album") },
+    own: {
       title: "Write it yourself",
       desc: "You don't need this: the buttons above fill it in. {title}, {artist}, {album} and {lyric} are replaced.",
       note: () => (layout() ? "" : "You use your own text now. Picking a layout or symbols above replaces it."),
     },
-    { title: "First line", ctl: field(statusDetails, (v) => setPref("status_details_template", v), "wide", DEFAULT_DETAILS) },
-    { title: "Second line", ctl: field(statusState, (v) => setPref("status_state_template", v), "wide", DEFAULT_STATE) },
-  ]);
-  const topRows: Row[] = [
+    line1: { title: "First line", ctl: field(statusDetails, (v) => setPref("status_details_template", v), "wide", DEFAULT_DETAILS) },
+    line2: { title: "Second line", ctl: field(statusState, (v) => setPref("status_state_template", v), "wide", DEFAULT_STATE) },
+  });
+  const topCard = card([
     { title: "\"Listening to …\"", desc: "What the top of the card says. The player's name is what Discord shows by itself." },
     { full: seg([["Player", "player"], ["Artist", "artist"], ["Song", "song"], ["My own", "custom"]], () => String(P().status_name || "player"), (k) => setPref("status_name", k), true) },
-    { title: "Your text", desc: "Comes after \"Listening to\".", ctl: field(() => String(P().status_name_text ?? ""), (v) => setPref("status_name_text", v), "wide", "my sad playlist") },
-  ];
-  const topCard = card(topRows);
-  hideUnless(topCard, 2, 1, () => P().status_name === "custom");
+    { title: "Your text", show: () => P().status_name === "custom", desc: "Comes after \"Listening to\".", ctl: field(() => String(P().status_name_text ?? ""), (v) => setPref("status_name_text", v), "wide", "my sad playlist") },
+  ]);
   const ownBadge = pictureField("badge_image");
   const pictures = card([
-    { title: "Badge", desc: "A small round picture in the corner of the cover." },
+    { title: "Badge", find: "icon corner", desc: "A small round picture in the corner of the cover." },
     { full: badgeGrid },
-    { title: "Badge link", desc: "A picture or GIF from the web.", note: ownBadge.note, ctl: ownBadge.ctl },
+    { title: "Badge link", show: () => P().status_badge === "custom", desc: "A picture or GIF from the web.", note: ownBadge.note, ctl: ownBadge.ctl },
     {
       title: "Your own picture or GIF",
       desc: "Shown instead of the album cover, for every song. Paste a link to it; leave it empty for the covers.",
@@ -968,26 +977,21 @@ function build(): HTMLElement {
       ctl: ownPicture.ctl,
     },
   ]);
-  hideUnless(pictures, 2, 1, () => P().status_badge === "custom");
-  const buttonRows: Row[] = [
+  const buttonCard = card([
     { title: "Play button", desc: "Friends can open the song from your profile. Discord hides your buttons from you, but your friends see them.", ctl: prefSwitch("listen_button") },
-    { title: "Second button", desc: "\"Get Statusify\" helps other people find the app. You can also use your own text and link." },
+    { title: "Second button", find: "link website", desc: "\"Get Statusify\" helps other people find the app. You can also use your own text and link." },
     { full: seg([["Get Statusify", "statusify"], ["My own", "custom"], ["Off", "off"]], () => String(P().second_button || "statusify"), (k) => setPref("second_button", k), true) },
-    { title: "Button text", desc: "Up to 32 characters.", ctl: field(() => String(P().button_label ?? ""), (v) => setPref("button_label", v), "wide", "My playlist") },
-    { title: "Button link", note: () => (P().button_label && P().button_url ? "" : "The button shows up once it has a text and a link."), ctl: field(() => String(P().button_url ?? ""), (v) => setPref("button_url", v), "wide", "https://…") },
-  ];
-  const buttonCard = card(buttonRows);
-  hideUnless(buttonCard, 3, 2, () => P().second_button === "custom");
-  // The preview stays in sight while everything below it is tried out.
-  const look = h("div", "set-card-wrap", h("div", "set-dc-stick", statusPreview), lookCard, styleCard, layoutCard, topCard, pictures, buttonCard);
+    { title: "Button text", show: () => P().second_button === "custom", desc: "Up to 32 characters.", ctl: field(() => String(P().button_label ?? ""), (v) => setPref("button_label", v), "wide", "My playlist") },
+    { title: "Button link", show: () => P().second_button === "custom", note: () => (P().button_label && P().button_url ? "" : "The button shows up once it has a text and a link."), ctl: field(() => String(P().button_url ?? ""), (v) => setPref("button_url", v), "wide", "https://…") },
+  ]);
   const appIdBtn = reg(btn("Add…", () => appIdDialog(false)), (b) => (b.textContent = shell.app_id_set ? "Change…" : "Add…"));
-  const discord = card([
-    {
-      title: "Application ID",
+  const discordRows = named({
+    appId: {
+      title: "Application ID", find: "client id developer setup",
       desc: () => (shell.active_app_id ? `In use: ${shell.active_app_id}. A change applies at once, no restart needed.` : "None yet, so your status stays off. Create one in the Discord Developer Portal."),
       ctl: appIdBtn,
     },
-    {
+    connection: {
       title: "Connection",
       desc: "Reconnect if your status stopped updating.",
       ctl: group(
@@ -995,16 +999,12 @@ function build(): HTMLElement {
         btn("Reconnect", () => void reconnect()),
       ),
     },
-    { title: "Show when paused", desc: 'Keep the status up with a "Paused" state.', ctl: prefSwitch("show_paused_rpc") },
-    { title: "Song in the member list", desc: "Show the song under your name instead of the app name.", ctl: prefSwitch("status_shows_song") },
-    { title: "Link the song to Spotify", desc: "Clicking the title opens the track.", ctl: prefSwitch("link_track") },
-    { title: "Hide swear words", desc: "Your status shows f*** instead, in lyrics, song titles and names. \"Only slurs\" hides words that insult a group of people and leaves normal swearing. English words only. The lyrics in Statusify itself stay as they are." },
-    { full: seg([["Off", "false"], ["Only slurs", "slurs"], ["All", "true"]], () => String(P().censor_swears || "false"), (k) => setPref("censor_swears", k), true) },
-    { title: "Instrumental text", desc: "Shown on Discord between sung lines.", ctl: field(() => String(P().instrumental_text ?? ""), (v) => setPref("instrumental_text", v), "wide") },
-    { title: "App profiles", desc: "Save several Discord App IDs and switch between them." },
-    { full: list },
-    {
-      full: h("div", "set-btnrow",
+    paused: { title: "Show when paused", desc: 'Keep the status up with a "Paused" state.', ctl: prefSwitch("show_paused_rpc") },
+    memberList: { title: "Song in the member list", desc: "Show the song under your name instead of the app name.", ctl: prefSwitch("status_shows_song") },
+    link: { title: "Link the song to Spotify", desc: "Clicking the title opens the track.", ctl: prefSwitch("link_track") },
+    swears: { title: "Hide swear words", find: "censor curse filter", desc: "Your status shows f*** instead, in lyrics, song titles and names. \"Only slurs\" hides words that insult a group of people and leaves normal swearing. English words only. The lyrics in Statusify itself stay as they are.", under: [seg([["Off", "false"], ["Only slurs", "slurs"], ["All", "true"]], () => String(P().censor_swears || "false"), (k) => setPref("censor_swears", k), true)] },
+    instrumental: { title: "Instrumental text", find: "break no lyrics", desc: "Shown on Discord between sung lines.", ctl: field(() => String(P().instrumental_text ?? ""), (v) => setPref("instrumental_text", v), "wide") },
+    profiles: { title: "Saved profiles", desc: "Save several Discord App IDs and switch between them.", under: [list, h("div", "set-btnrow",
         btn("Add…", addProfileDialog),
         btn("Switch to selected", () => {
           const p = selected();
@@ -1016,9 +1016,8 @@ function build(): HTMLElement {
           if (!p) return;
           selectedProfile = "";
           void merge(call("shell", "delete_profile", { name: p.name }));
-        }, "ghost")),
-    },
-  ]);
+        }, "ghost"))] },
+  });
 
   // ── Hotkeys ──
   const hotkeyRow = (title: string, name: string): Row => ({
@@ -1073,11 +1072,10 @@ function build(): HTMLElement {
     blShown = String(P().blacklist ?? "");
     el.value = blShown;
   });
-  const privacy = card([
-    { title: "Remember history", desc: "Keep plays and lyrics between sessions.", ctl: prefSwitch("save_history") },
-    { title: "Blacklist", desc: "Songs whose artist or title contains one of these terms never show on Discord. One term per line." },
-    { full: bl },
-  ]);
+  const privacyRows = named({
+    history: { title: "Remember history", desc: "Keep plays and lyrics between sessions.", ctl: prefSwitch("save_history") },
+    blacklist: { title: "Blacklist", find: "block hide", desc: "Songs whose artist or title contains one of these terms never show on Discord. One term per line.", under: [bl] },
+  });
 
   // ── Spotify lyrics ──
   const spotify = card([
@@ -1173,7 +1171,7 @@ function build(): HTMLElement {
   }), (b) => (b.hidden = !update()));
   const updates = card([
     {
-      title: "Check for updates",
+      title: "Check for updates", find: "version upgrade",
       desc: () => `${youHave()} ${updateDescription(update(), updateNote)}`.trim(),
       ctl: group(newsBtn, checkBtn),
     },
@@ -1194,30 +1192,108 @@ function build(): HTMLElement {
     el.hidden = !logShown();
     logBtn.textContent = logShown() ? "Hide" : "Show";
   });
-  const diag = h("div", "set-card-wrap", card([
-    {
+  const diagRows = named({
+    data: {
       title: "Data folder",
       desc: () => `${shell.data_dir ?? ""}${shell.data_dir_label ? `  ·  ${shell.data_dir_label}` : ""}`,
       ctl: btn("Open", () => void call("shell", "open_data_dir").catch(fail)),
     },
-    { title: "Log", desc: "What Statusify has been doing. Useful when something's wrong.", ctl: logBtn },
-  ]), logCard);
+    log: { title: "Log", find: "debug problem error", desc: "What Statusify has been doing. Useful when something's wrong.", ctl: logBtn },
+  });
 
+  // ── Pages: grouped by what you want to change ──
+  const rpcOn = () => core().rpc_enabled !== false;
+  const statusOff = () => (shell.app_id_set === false ? "Not set up" : shell.rpc_disabled ? "Off" : "");
+  const miniOpen = () => !!windowsState().mini;
+  const riffText = () => ({ connected: "Connected", searching: "Not found" })[riffState()] ?? "Off";
+  const live = () => spotifyLive() || !!mprisPlayer() || yt() === "connected" || riffState() === "connected";
+  const L = lyricRows, A = lookRows, W = windowRows, D = discordRows, T = layoutRows;
+  const pages: SettingsPage[] = [
+    {
+      id: "look", name: "Status look", sub: "Ready-made looks, fonts, pictures, buttons",
+      top: statusPreview,
+      tabs: [
+        ["Looks", [lookCard]],
+        ["Text", [topCard, card([T.first, T.between, T.lyric, T.artists, T.wrap, T.album]),
+          fold("Write it yourself", "For full control over both lines", card([{ ...T.own, title: "Your own text" }, T.line1, T.line2]))]],
+        ["Fonts", [styleCard]],
+        ["Pictures", [pictures]],
+        ["Buttons", [buttonCard]],
+      ],
+    },
+    {
+      id: "discord", name: "Discord", sub: "What shows, what stays hidden, connection",
+      status: () => ({ text: statusOff(), bad: true }),
+      body: [
+        heading("What shows"), card([D.paused, D.memberList, D.link, D.instrumental]),
+        heading("What stays hidden"), card([D.swears, privacyRows.blacklist]),
+        heading("Connection"), card([D.connection, D.appId]),
+        fold("App profiles", "Switch between several Discord App IDs", card([D.profiles])),
+      ],
+    },
+    {
+      id: "lyrics", name: "Lyrics", sub: "Timing, font, size, translation", gap: true,
+      body: [
+        heading("This song"), card([L.offset]),
+        heading("Text"), card([A.size, A.font]),
+        heading("Translation"), card([L.subline, L.translateTo]),
+        heading("Source"), card([L.lrclib]),
+      ],
+    },
+    {
+      id: "desktop", name: "Overlay and mini player", sub: "Lyrics and controls over other windows",
+      body: [
+        heading("Lyrics overlay"), card([L.overlay, L.overlayPosition, L.overlaySize, L.overlayNext]),
+        heading("Mini player"), card([W.miniLock, W.miniFade, W.miniObs]),
+      ],
+    },
+    {
+      id: "players", name: "Music players", sub: "Spotify, YouTube Music, Riff",
+      status: () => ({ text: live() ? "Connected" : "Not connected", bad: !live() }),
+      body: [
+        fold("Spotify", "The desktop app, or Spotifast", spotify, () => (spotifyLive() ? "Connected" : mprisPlayer() || "Not connected")),
+        fold("YouTube Music", "Through a free desktop app", ytmusic, () => YT_STATUS[yt()] ?? "Off"),
+        fold("Riff", "YouTube Music, SoundCloud and your own files", riff, riffText),
+      ],
+    },
+    {
+      id: "appearance", name: "Appearance", sub: "Theme, colours, motion", gap: true,
+      body: [heading("Colours"), card([A.theme, A.tint, A.accent]), heading("Movement"), card([A.motion, A.beat, A.performance])],
+    },
+    {
+      id: "app", name: "Window and shortcuts", sub: "Startup, tray, global hotkeys",
+      body: [
+        heading("Startup and tray"), card([W.autostart, W.legacy, W.startMinimised, W.closeToTray]),
+        heading("Window"), card([W.onTop, W.position, W.shortcut]),
+        heading("Global hotkeys", "Work while other apps have focus. Saved when you press Enter or click away."), hotkeys,
+      ],
+    },
+    {
+      id: "help", name: "Updates and data", sub: "Version, history, log",
+      status: () => ({ text: update() ? "Update ready" : shell.version ? `v${shell.version}` : "", bad: !!update() }),
+      body: [
+        heading("Updates"), updates,
+        heading("Your data"), card([privacyRows.history, diagRows.data]),
+        heading("When something's wrong"), card([diagRows.log]), logCard,
+      ],
+    },
+  ];
+  const sleepBox = h("div", "set-sleep", sleepSeg, customRow, h("p", "set-hint", "Pauses the music after a while, or when this song ends. Forgotten when Statusify closes."));
   page.append(
-    section("Lyrics"), lyricsCard,
-    section("Appearance"), appearance,
-    section("Playback"), playback,
-    section("Window and startup"), windowCard,
-    section("Discord"), discord,
-    section("Status look", "How the card on your Discord profile looks to others."), look,
-    section("Spotify lyrics", "Lyrics and what's playing come from the Spotify desktop app, through Spicetify."), spotify,
-    section("YouTube Music", "Play in Pear Desktop, a free YouTube Music app, instead of Spotify."), ytmusic,
-    section("Riff", "A free player for YouTube Music, SoundCloud and your own files."), riff,
-    section("Global hotkeys", "Work while other apps have focus. Saved when you press Enter or click away."), hotkeys,
-    section("History and privacy"), privacy,
-    section("Updates"), updates,
-    section("Diagnostics"), diag,
-    reg(h("p", "set-foot"), (e) => (e.textContent = `Statusify ${shell.version ?? ""}  ·  data in ${shell.data_dir ?? ""}`)),
+    settingsLayout({
+      pages, seg,
+      onSync: (fn) => { syncs.push(fn); fn(); },
+      banners: [appIdBanner, updateBanner],
+      tiles: [
+        {
+          icon: "discord", name: "Discord status", on: () => !statusOff() && rpcOn(), text: () => statusOff() || (rpcOn() ? "On" : "Paused"),
+          press: () => (shell.app_id_set === false ? appIdDialog(false) : void call("core", "toggle_rpc").catch(fail)),
+        },
+        { icon: "desktop", name: "Lyrics overlay", on: overlayOn, text: () => (overlayOn() ? "On" : "Off"), press: () => void call("windows", "toggle_overlay").catch(fail) },
+        { icon: "mini", name: "Mini player", on: miniOpen, text: () => (miniOpen() ? "Open" : "Closed"), press: () => void call("windows", "toggle_mini").catch(fail) },
+        { icon: "moon", name: "Sleep timer", on: () => !!core().sleep_label, text: () => String(core().sleep_label || "Off"), opens: sleepBox, find: "pause stop after minutes" },
+      ],
+    }),
     toastEl,
   );
   return page;

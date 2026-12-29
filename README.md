@@ -47,7 +47,7 @@ Version 3 is a rewrite in Rust and [Tauri](https://tauri.app). It replaces the P
 
 **Riff.** Statusify can show what plays in [Riff](https://github.com/rootscripts/riff), a free player for YouTube Music, SoundCloud and your own files. Turn it on in **Settings → Riff**.
 
-**Setup guides for Riff and Spotifast.** The first start now offers them next to Spotify and YouTube Music. Later you find them in **Settings**, or [below](#riff).
+**Setup guides for Riff and Spotifast.** The first start now offers them next to Spotify and YouTube Music. Later you find them in **Settings**, or in the [README](https://github.com/KurepaBoss/Statusify#riff).
 
 **Lyrics on time.** Spotify sometimes reports a wrong position, and the lyrics then ran late. Statusify now notices and asks again. Restart Spotify once after the update.
 

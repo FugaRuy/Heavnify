@@ -8,8 +8,8 @@ use std::time::Duration;
 
 /// The project's GitHub repository. Update checks read its releases and every
 /// release link points back here.
-pub const REPO_URL: &str = "https://github.com/KurepaBoss/Statusify";
-pub const RELEASES_URL: &str = "https://api.github.com/repos/KurepaBoss/Statusify/releases?per_page=30";
+pub const REPO_URL: &str = "https://github.com/FugaRuy/Heavnify";
+pub const RELEASES_URL: &str = "https://api.github.com/repos/FugaRuy/Heavnify/releases?per_page=30";
 /// This build's version. It is Cargo.toml's: scripts/check-version-sync.mjs
 /// keeps tauri.conf.json, package.json and the README badge equal to it. The
 /// update check compares releases against it and LRCLIB sees it in the
@@ -512,9 +512,9 @@ pub(crate) mod test_http {
         let ver = tag.trim_start_matches('v');
         let assets = if with_setup {
             json!([
-                {"name": setup_name(ver), "browser_download_url": format!("https://github.com/KurepaBoss/Statusify/releases/download/{tag}/{}", setup_name(ver))},
+                {"name": setup_name(ver), "browser_download_url": format!("{REPO_URL}/releases/download/{tag}/{}", setup_name(ver))},
                 {"name": "Statusify-Setup.exe", "browser_download_url": "https://x/stable.exe"},
-                {"name": SUMS_NAME, "browser_download_url": format!("https://github.com/KurepaBoss/Statusify/releases/download/{tag}/{SUMS_NAME}")},
+                {"name": SUMS_NAME, "browser_download_url": format!("{REPO_URL}/releases/download/{tag}/{SUMS_NAME}")},
             ])
         } else {
             json!([])
@@ -609,7 +609,7 @@ mod tests {
         foreign["assets"][0]["browser_download_url"] = json!("https://evil.example/Statusify_3.1.0_x64-setup.exe");
         assert!(find_update(&json!([foreign]), "3.0.0").unwrap()["setup"].is_null());
         let mut foreign_sums = release("v3.1.0", "x", true);
-        foreign_sums["assets"][2]["browser_download_url"] = json!("http://github.com/KurepaBoss/Statusify/releases/download/v3.1.0/SHA256SUMS.txt");
+        foreign_sums["assets"][2]["browser_download_url"] = json!("http://github.com/FugaRuy/Heavnify/releases/download/v3.1.0/SHA256SUMS.txt");
         assert!(find_update(&json!([foreign_sums]), "3.0.0").unwrap()["setup"].is_null());
         // A link to anywhere else is replaced by the tag's own page.
         let mut odd = release("v3.1.0", "x", false);
@@ -626,7 +626,7 @@ mod tests {
         assert!(parse_tag(APP_VERSION).is_some(), "the crate version must be MAJOR.MINOR.PATCH for the update check");
         // The release that ships this build is not an update to it.
         assert!(find_update(&json!([release(&format!("v{APP_VERSION}"), "me", true)]), APP_VERSION).is_none());
-        assert!(RELEASES_URL.starts_with("https://api.github.com/repos/KurepaBoss/Statusify/releases"));
+        assert!(RELEASES_URL.starts_with("https://api.github.com/repos/FugaRuy/Heavnify/releases"));
         assert!(RELEASES_URL.contains(REPO_URL.trim_start_matches("https://github.com/")));
     }
 

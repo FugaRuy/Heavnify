@@ -1,9 +1,9 @@
 <div align="center">
   <img src="docs/logo.png" width="128" alt="The Statusify logo" />
-  <h1>Statusify v3.6.0</h1>
+  <h1>Statusify v3.6.1</h1>
   <p><strong>Synced Spotify and YouTube Music lyrics on your Discord status. Free and open source, for Windows and Linux.</strong></p>
 
-  ![Statusify v3.6.0](https://img.shields.io/badge/Statusify-v3.6.0-brightgreen?style=for-the-badge)
+  ![Statusify v3.6.1](https://img.shields.io/badge/Statusify-v3.6.1-brightgreen?style=for-the-badge)
   ![Platform: Windows 10/11](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078d6?style=for-the-badge)
   ![Platform: Linux](https://img.shields.io/badge/Platform-Linux-fcc624?style=for-the-badge&logo=linux&logoColor=black)
   ![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)
@@ -33,39 +33,15 @@ Version 3 is a rewrite in Rust and [Tauri](https://tauri.app). It replaces the P
 
 ---
 
-## 🆕 What's New in v3.6.0
+## 🆕 What's New in v3.6.1
 
-**Fonts for your status.** Pick from ten: bold, script, gothic, typewriter, bubbles and more, with one font for the lyrics and another for the song and artist if you like. The new **Settings → Status look** shows your Discord card as you change it.
+**YouTube Music through LiMusic and Aeri.** Turn on **Settings → Music players → YouTube Music** and play a song in [LiMusic](https://github.com/simohypers/limusic) or [Aeri](https://github.com/grapedjuice/aeri): your status and the lyrics follow it, with nothing to set up. Both are read through the system's media controls. In Aeri, **Settings → Connections → Stream Deck** also lets Statusify like songs, change the volume and link the song to YouTube Music.
 
-**Ready-made looks, and your own to share.** One click sets the fonts, symbols, layout and badge. Save your look as a small file or copy it as text, and a friend can use it: they see it before anything changes.
+**The YouTube Music setup** now offers LiMusic and Aeri first, each with its own guide, and no longer asks for Pear Desktop or YouTube Music Desktop App when you use one of them.
 
-**Symbols and layouts by button.** Stars, moons, hearts, quotes and more around the lyric or the song, song or artist first, the lyric below or above. No typing needed.
+**Updates come from this fork** (FugaRuy/Heavnify), so installing one keeps LiMusic and Aeri.
 
-**"Listening to …" what you like.** The top of the card can say the artist, the song or your own text.
-
-**A badge on the cover.** A spinning vinyl, an equalizer, a cassette, a broken heart and more, or your own picture or GIF.
-
-**A second button.** Under your status, next to *Play on Spotify*, friends now see *Get Statusify*. You can put your own text and link there, or turn it off, in **Settings → Status look**.
-
-**Settings are easier to find.** They used to be one long page. Now there are eight groups, a search box (press `/`), and buttons for what you use most: Discord status, lyrics overlay, mini player and sleep timer. Fonts and translation languages are lists to pick from.
-
-**Every artist is named.** A song by two artists shows both, not only the first one. That needs the new lyrics bridge, so restart Spotify once after the update.
-
-**Windows: lyrics without Spicetify.** While Spicetify isn't connected, Statusify reads the song from Windows' media controls and gets the lyrics from LRCLIB. That works with Spotify and with [Spotifast](https://github.com/crmne/spotifast), and with other players once you choose **Settings → Music players → Spotify → Without Spicetify → Any music player**. Linux could do this already; Spotifast is now included there too.
-
-**Riff.** Statusify can show what plays in [Riff](https://github.com/rootscripts/riff), a free player for YouTube Music, SoundCloud and your own files. Turn it on in **Settings → Music players → Riff**.
-
-**Setup guides for Riff and Spotifast.** The first start now offers them next to Spotify and YouTube Music. Later you find them in **Settings**, or in the [README](https://github.com/KurepaBoss/Statusify#riff).
-
-**Lyrics on time.** Spotify sometimes reports a wrong position, and the lyrics then ran late. Statusify now notices and asks again. Restart Spotify once after the update.
-
-**Fewer skipped lyrics.** With **Long lyrics on two lines** off, fonts like bold and serif left out more lines than they had to, and a very long line never showed at all. More fits now. Very fast songs can still skip lines, because Discord accepts only five updates every 20 seconds.
-
-**A lyric is no longer a link.** When a long lyric went on where the album name is, that line opened the song.
-
-**Coming from 3.5.1 or older on Windows? Install this one by hand.** There, **Install update** closes Statusify and nothing happens. Quit Statusify (also from the icon next to the clock), then download and run [Statusify-Setup.exe](https://github.com/KurepaBoss/Statusify/releases/latest/download/Statusify-Setup.exe). Your settings and history stay. After that, the button works.
-
-Notes for earlier versions are on the [Releases page](https://github.com/KurepaBoss/Statusify/releases).
+Notes for v3.6.0 and earlier are on [Statusify's Releases page](https://github.com/KurepaBoss/Statusify/releases).
 
 ---
 

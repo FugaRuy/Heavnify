@@ -1098,7 +1098,7 @@ mod tests {
         let r = core.run_update_check(&t.engine, &t.config, &url, "3.0.0", t0, false).await.unwrap();
         assert_eq!(r["status"], "available");
         assert_eq!(shown(&t)["tag"], "3.1.0");
-        assert_eq!(shown(&t)["url"], "https://github.com/KurepaBoss/Statusify/releases/tag/v3.1.0");
+        assert_eq!(shown(&t)["url"], "https://github.com/FugaRuy/Heavnify/releases/tag/v3.1.0");
         assert_eq!(shown(&t)["changelog"], "• v3.1.0\n  - faster");
         assert_eq!(shown(&t)["setup"]["name"], "Statusify_3.1.0_x64-setup.exe");
         // The test exe is not an installed copy, so the dialog offers the page, not a silent install.

@@ -25,6 +25,7 @@ mod riff;
 #[cfg(all(test, any(windows, target_os = "linux")))]
 mod live_player_tests;
 mod ytmusic;
+mod ytm_search;
 #[cfg(any(windows, test))]
 mod cover;
 #[cfg(any(windows, test))]

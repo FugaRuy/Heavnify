@@ -262,14 +262,25 @@ mod run {
             let f = following.as_mut().expect("set above");
             if f.uri != song {
                 f.uri = song.clone();
-                let (id, art) = match known_uri(&engine, &r) {
-                    Some(known) => known,
-                    None => (song.clone(), crate::cover::find(&http, crate::cover::URL, &r.artist, &r.title).await.unwrap_or_default()),
+                // LiMusic and Aeri: the song as YouTube Music has it, with its cover and a link.
+                let yt = if crate::players::is_ytmusic_app(&app_key(&r.app)) && known_uri(&engine, &r).is_none() {
+                    crate::ytm_search::find(&http, crate::ytm_search::URL, &r.artist, &r.title).await
+                } else {
+                    None
+                };
+                let album = match &yt {
+                    Some(f) if r.album.is_empty() => f.album.clone(),
+                    _ => r.album.clone(),
+                };
+                let (id, art) = match (known_uri(&engine, &r), yt) {
+                    (Some(known), _) => known,
+                    (None, Some(f)) => (format!("{}{}", crate::ytmusic::URI, f.video_id), f.art),
+                    (None, None) => (song.clone(), crate::cover::find(&http, crate::cover::URL, &r.artist, &r.title).await.unwrap_or_default()),
                 };
                 // Players that name every artist do it in one text.
                 let main = r.artist.split(", ").next().unwrap_or("").to_string();
                 engine.handle(&json!({"type": "track_change", "track_uri": id, "artist": main, "artists": r.artist, "title": r.title,
-                    "album": r.album, "album_art": art, "duration_ms": r.duration_ms}));
+                    "album": album, "album_art": art, "duration_ms": r.duration_ms}));
                 if engine.snapshot().lyrics.is_none() {
                     engine.fetch_lrclib(id);
                 }

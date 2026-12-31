@@ -2,9 +2,9 @@
 // DOM and of imports so they are testable on their own
 // (tests/settings_guide.test.mjs, run with `node --test`).
 
-export type Player = "spotify" | "pear" | "ytmdesktop" | "spotifast" | "riff";
+export type Player = "spotify" | "pear" | "ytmdesktop" | "limusic" | "aeri" | "spotifast" | "riff";
 export const PLAYER_NAMES: Record<Player, string> = {
-  spotify: "Spotify", pear: "Pear Desktop", ytmdesktop: "YouTube Music Desktop App", spotifast: "Spotifast", riff: "Riff",
+  spotify: "Spotify", pear: "Pear Desktop", ytmdesktop: "YouTube Music Desktop App", limusic: "LiMusic", aeri: "Aeri", spotifast: "Spotifast", riff: "Riff",
 };
 export type Step = {
   title: string;
@@ -18,7 +18,7 @@ export type GuideState = {
   spotify: boolean;
   /** extras.ytmusic.status: off | searching | locked | waiting | denied | connected */
   ytmusic: string;
-  /** The app that status is about: "" | pear | ytmdesktop */
+  /** The app that status is about: "" | pear | ytmdesktop | aeri */
   app: string;
   /** What ytmdesktop shows while it asks. */
   code: string;
@@ -35,6 +35,22 @@ export const PEAR_URL = "https://github.com/pear-devs/pear-desktop/releases/late
 export const YTMD_URL = "https://github.com/ytmdesktop/ytmdesktop/releases/latest";
 export const SPOTIFY_URL = "https://www.spotify.com/download/";
 export const SPICETIFY_URL = "https://spicetify.app/";
+
+export const LIMUSIC_URL = "https://github.com/simohypers/limusic/releases/latest";
+export const AERI_URL = "https://github.com/grapedjuice/aeri/releases/latest";
+
+/** extras.mpris.name of LiMusic (Windows: limusic-native, Linux: limusic). */
+export const isLiMusic = (reader: string) => reader.includes("limusic");
+/** extras.mpris.name of Aeri (Windows: ytm-rs, Linux: ytm_rs). */
+export const isAeri = (reader: string) => /^(ytm[-_]rs|aeri)/.test(reader);
+
+/** The YouTube Music app Statusify follows now, by name, or "". */
+export function ytConnectedApp(s: Pick<GuideState, "ytmusic" | "app" | "reader">): string {
+  if (s.ytmusic === "connected") return PLAYER_NAMES[s.app as Player] ?? "";
+  if (isLiMusic(s.reader)) return "LiMusic";
+  if (isAeri(s.reader)) return "Aeri";
+  return "";
+}
 
 export const RIFF_URL = "https://github.com/rootscripts/riff/releases/latest";
 export const SPOTIFAST_URL = "https://spotifast.rocks/download/";
@@ -84,6 +100,38 @@ export function guideSteps(player: Player, s: GuideState): Step[] {
       { title: "Turn on its API Server", text: "In Pear Desktop's menu, click Plugins, then API Server.", done: found },
       { title: "Press Allow", text: "Pear Desktop asks whether Statusify may connect.", done: answered },
       { title: "Play a song", text: "Your status appears on Discord by itself.", done: answered && isYtMusic(s.uri) },
+    ]);
+  }
+  if (player === "limusic") {
+    const found = isLiMusic(s.reader);
+    return settle([
+      {
+        title: "Install LiMusic and open it",
+        text: "A free YouTube Music app made by the community. Statusify reads it through the system's media controls, so there is nothing to allow.",
+        done: found,
+        link: { text: "Download LiMusic ↗", url: LIMUSIC_URL },
+      },
+      { title: "Turn off LiMusic's own Discord status", text: "Click the Discord mark in LiMusic until its dot is no longer green. Otherwise it shows a status of its own next to this one.", done: false },
+      { title: "Play a song", text: "Your status appears on Discord by itself, with the lyrics from LRCLIB.", done: found && s.uri !== "" },
+    ]);
+  }
+  if (player === "aeri") {
+    const remote = s.app === "aeri" && s.ytmusic === "connected";
+    const found = remote || isAeri(s.reader);
+    return settle([
+      {
+        title: "Install Aeri and open it",
+        text: "A free YouTube Music app made by the community. Statusify finds it by itself through the system's media controls.",
+        done: found,
+        link: { text: "Download Aeri ↗", url: AERI_URL },
+      },
+      {
+        title: "Turn on Stream Deck in Aeri (optional)",
+        text: "In Aeri: Settings, Connections, Stream Deck. Then pause, skip, likes and the volume work from Statusify too, and the song links to YouTube Music.",
+        done: remote,
+      },
+      { title: "Turn off Aeri's own Discord status", text: "In Aeri's settings, turn off showing the song on your Discord profile. Otherwise it shows a status of its own next to this one.", done: false },
+      { title: "Play a song", text: "Your status appears on Discord by itself, with the lyrics from LRCLIB.", done: found && s.uri !== "" },
     ]);
   }
   if (player === "riff") {
@@ -149,6 +197,11 @@ export function guideStatus(player: Player, s: GuideState, setupStarted: boolean
   const steps = guideSteps(player, s);
   if (steps.every((x) => x.done)) return "All set. You can close this.";
   if (player === "riff") return s.riff === "connected" ? "Found Riff. Now play a song." : "Looking for Riff…";
+  if (player === "limusic") return isLiMusic(s.reader) ? "Found LiMusic." : "Looking for LiMusic… Open it and play a song.";
+  if (player === "aeri") {
+    if (s.app === "aeri" && s.ytmusic === "connected") return "Connected to Aeri. Now play a song.";
+    return isAeri(s.reader) ? "Found Aeri." : "Looking for Aeri… Open it and play a song.";
+  }
   if (player === "spotifast") return s.spotify ? "The normal Spotify app is still open." : "Waiting for a song in Spotifast…";
   if (player !== "spotify") {
     const name = PLAYER_NAMES[player];

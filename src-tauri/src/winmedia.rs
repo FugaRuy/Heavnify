@@ -2,7 +2,8 @@
 //! that also answers the media keys (GlobalSystemMediaTransportControls).
 //!
 //! The stand-in for the Spicetify bridge, as mpris.rs is on Linux: it reads
-//! Spotify without Spicetify, Spotifast, and with "Any music player" whatever
+//! Spotify without Spicetify, Spotifast, LiMusic and Aeri (with "Use YouTube
+//! Music" on), and with "Any music player" whatever
 //! else shows up there (Apple Music, TIDAL, ...). Lyrics come from the cache
 //! and LRCLIB. It steps back the moment a bridge connects.
 //!
@@ -57,6 +58,9 @@ pub fn app_key(app: &str) -> String {
 /// The player's name for the page.
 pub fn app_name(app: &str) -> String {
     let key = app_key(app);
+    if let Some(name) = crate::players::ytmusic_app_name(&key) {
+        return name.into();
+    }
     for (part, name) in [("applemusic", "Apple Music"), ("tidal", "TIDAL"), ("zunemusic", "Media Player"), ("amazonmusic", "Amazon Music")] {
         if key.contains(part) {
             return name.into();
@@ -67,13 +71,14 @@ pub fn app_name(app: &str) -> String {
     c.next().map_or_else(|| "a player".into(), |f| f.to_uppercase().chain(c).collect())
 }
 
+#[cfg(test)]
 pub fn allowed(app: &str, mode: Mode) -> bool {
-    let key = app_key(app);
-    match mode {
-        Mode::Off => false,
-        Mode::Spotify => is_spotify(&key),
-        Mode::Any => !NOT_MUSIC.iter().any(|n| key.starts_with(n)),
-    }
+    allowed_with(app, mode, false)
+}
+
+/// `ytmusic`: "Use YouTube Music" is on, which lets LiMusic and Aeri in.
+pub fn allowed_with(app: &str, mode: Mode, ytmusic: bool) -> bool {
+    crate::players::wanted(&app_key(app), mode, NOT_MUSIC, ytmusic)
 }
 
 /// Tidy what a player reports; None when there is no song in it.
@@ -216,11 +221,12 @@ mod run {
                 }
             }
             let mode = mode_from(config.get("preferences", "mpris").as_deref());
+            let yt = crate::players::ytmusic_on(&config);
             let bridge = engine.snapshot().bridge_connected;
             if bridge {
                 bridge_seen = Instant::now();
             }
-            let wanted = !bridge && mode != Mode::Off && (following.is_some() || bridge_seen.elapsed() >= GRACE);
+            let wanted = !bridge && (mode != Mode::Off || yt) && (following.is_some() || bridge_seen.elapsed() >= GRACE);
             let mut found = None;
             if wanted {
                 raws.borrow_and_update();
@@ -228,7 +234,7 @@ mod run {
                 if !matches!(tokio::time::timeout(Duration::from_secs(3), raws.changed()).await, Ok(Ok(()))) {
                     continue;
                 }
-                let mut players: Vec<Raw> = raws.borrow_and_update().clone().unwrap_or_default().into_iter().filter(|r| allowed(&r.app, mode)).filter_map(clean).collect();
+                let mut players: Vec<Raw> = raws.borrow_and_update().clone().unwrap_or_default().into_iter().filter(|r| allowed_with(&r.app, mode, yt)).filter_map(clean).collect();
                 found = pick(&players, following.as_ref().map(|f| f.app.as_str())).map(|i| players.swap_remove(i));
                 // It may have connected while the players were being asked.
                 if engine.snapshot().bridge_connected {

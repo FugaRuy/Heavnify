@@ -57,13 +57,14 @@ fn player_key(bus_name: &str) -> String {
 }
 
 /// May this player be followed in this mode?
+#[cfg(test)]
 pub fn allowed(bus_name: &str, mode: Mode) -> bool {
-    let key = player_key(bus_name);
-    match mode {
-        Mode::Off => false,
-        Mode::Spotify => is_spotify(&key),
-        Mode::Any => !NOT_MUSIC.iter().any(|n| key.starts_with(n)),
-    }
+    allowed_with(bus_name, mode, false)
+}
+
+/// `ytmusic`: "Use YouTube Music" is on, which lets LiMusic and Aeri in.
+pub fn allowed_with(bus_name: &str, mode: Mode, ytmusic: bool) -> bool {
+    crate::players::wanted(&player_key(bus_name), mode, NOT_MUSIC, ytmusic)
 }
 
 /// One player, as read off its properties.
@@ -282,7 +283,8 @@ impl Source {
             return;
         }
         let mode = self.mode();
-        if mode == Mode::Off {
+        let yt = crate::players::ytmusic_on(&self.config);
+        if mode == Mode::Off && !yt {
             self.release("turned off in Settings", true);
             return;
         }
@@ -290,7 +292,7 @@ impl Source {
             return;
         }
         let mut players = Vec::new();
-        for name in player_names(&self.conn).await.into_iter().filter(|n| allowed(n, mode)) {
+        for name in player_names(&self.conn).await.into_iter().filter(|n| allowed_with(n, mode, yt)) {
             if let Some(p) = properties(&self.conn, &name, PLAYER).await.and_then(|props| read_player(&name, &props)) {
                 players.push((name, p));
             }

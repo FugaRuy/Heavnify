@@ -182,9 +182,19 @@ To check a download: `sha256sum -c SHA256SUMS.txt --ignore-missing` in the folde
 
 ### YouTube Music
 
-YouTube Music has no official desktop app, so Statusify works with two free, open-source and unofficial ones: **[Pear Desktop](https://github.com/pear-devs/pear-desktop)** (the easier one to set up) and **[YouTube Music Desktop App](https://github.com/ytmdesktop/ytmdesktop)** (`ytmdesktop`). You need one of them installed; YouTube Music in a browser doesn't work.
+YouTube Music has no official desktop app, so Statusify works with four free, open-source and unofficial ones: **[LiMusic](https://github.com/simohypers/limusic)** and **[Aeri](https://github.com/grapedjuice/aeri)** (nothing to turn on), **[Pear Desktop](https://github.com/pear-devs/pear-desktop)** and **[YouTube Music Desktop App](https://github.com/ytmdesktop/ytmdesktop)** (`ytmdesktop`). You need one of them installed; YouTube Music in a browser doesn't work.
 
 Do step 1 of [First run](#first-run) (the Discord application); you can skip Spotify's step 2 if you only use YouTube Music. Then pick **YouTube Music** on the first start, or press **Settings → Music players → YouTube Music → Set up…** any time. Statusify shows these steps and ticks them off:
+
+**With LiMusic**
+1. Install it from its [download page](https://github.com/simohypers/limusic/releases/latest) and open it.
+2. Click the Discord mark in LiMusic until its dot isn't green, so it doesn't show a status of its own.
+3. Play a song. Statusify reads LiMusic through the system's media controls (Windows' media panel, MPRIS on Linux), so there is nothing to allow. Pause and skip work from Statusify; likes and the volume stay in LiMusic.
+
+**With Aeri**
+1. Install it from its [download page](https://github.com/grapedjuice/aeri/releases/latest) and open it. That's enough: Statusify reads it through the media controls, like LiMusic.
+2. Optional: in Aeri's **Settings → Connections**, turn on **Stream Deck**. Statusify then connects to it on `127.0.0.1:26540` and can like, change the volume and link the song to YouTube Music.
+3. Turn off Aeri's own Discord status in its settings, then play a song.
 
 **With Pear Desktop**
 1. Install it from its [download page](https://github.com/pear-devs/pear-desktop/releases/latest) and open it.
@@ -198,6 +208,7 @@ Do step 1 of [First run](#first-run) (the Discord application); you can skip Spo
 
 Good to know:
 - With Spotify and YouTube Music both open, your status follows the one that started playing last.
+- LiMusic and Aeri are read through the media controls only while Spicetify isn't connected, like any other player read that way.
 - Lyrics come from LRCLIB only. A music video that is longer or shorter than the song often has none; the song version usually does.
 - During an ad nothing is shown; the status comes back with the song.
 - YouTube Music Desktop App's Companion server can be reached by other devices on your network too, but only a program you allowed gets anything from it.

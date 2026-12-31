@@ -1,6 +1,6 @@
 //! Settings → Music players → YouTube Music: runs the clients (crate::ytmusic) and publishes
 //! extras.ytmusic {status: off | searching | locked | waiting | denied | connected,
-//! app: "" | pear | ytmdesktop, code: what ytmdesktop shows while it asks}.
+//! app: "" | pear | ytmdesktop | aeri, code: what ytmdesktop shows while it asks}.
 
 use super::{Ctx, Feature};
 use std::sync::Arc;
@@ -13,9 +13,10 @@ impl Feature for YtMusic {
     }
 
     fn start(&self, ctx: &Arc<Ctx>) {
-        use crate::ytmusic::{run, ytmd, Board, BASE};
+        use crate::ytmusic::{aeri, run, ytmd, Board, BASE};
         let board = Board::new(ctx.engine.clone());
         tokio::spawn(run(ctx.engine.clone(), ctx.outbox.clone(), BASE.into(), board.clone()));
-        tokio::spawn(ytmd::run(ctx.engine.clone(), ctx.outbox.clone(), ytmd::BASE.into(), board));
+        tokio::spawn(ytmd::run(ctx.engine.clone(), ctx.outbox.clone(), ytmd::BASE.into(), board.clone()));
+        tokio::spawn(aeri::run(ctx.engine.clone(), ctx.outbox.clone(), aeri::BASE.into(), board));
     }
 }

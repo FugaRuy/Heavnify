@@ -62,3 +62,19 @@ test("one app being connected does not tick the other one's steps", () => {
   assert.deepEqual(done("pear", { app: "ytmdesktop", ytmusic: "connected" }), [false, false, false, false]);
   assert.match(guideStatus("ytmdesktop", { ...base, app: "pear", ytmusic: "waiting" }, false), /Looking/);
 });
+
+test("LiMusic is found through the media controls, with nothing to allow", () => {
+  assert.deepEqual(done("limusic", {}), [false, false, false]);
+  assert.deepEqual(done("limusic", { reader: "limusic-native" }), [true, false, false]);
+  assert.deepEqual(done("limusic", { reader: "limusic", uri: "media:limusic:ab" }), [true, true, true]);
+  assert.equal(guideStatus("limusic", { ...base, reader: "limusic-native" }, false), "Found LiMusic.");
+  assert.match(guideStatus("limusic", base, false), /Looking for LiMusic/);
+});
+
+test("Aeri works without its remote, and the remote ticks its own step", () => {
+  assert.deepEqual(done("aeri", {}), [false, false, false, false]);
+  assert.deepEqual(done("aeri", { reader: "ytm-rs" }), [true, false, false, false]);
+  assert.deepEqual(done("aeri", { app: "aeri", ytmusic: "connected" }), [true, true, false, false]);
+  assert.deepEqual(done("aeri", { reader: "ytm_rs", uri: "media:ytm_rs:ab" }), [true, true, true, true]);
+  assert.match(guideStatus("aeri", { ...base, app: "aeri", ytmusic: "connected" }, false), /Connected to Aeri/);
+});

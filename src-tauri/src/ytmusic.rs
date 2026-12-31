@@ -1,5 +1,6 @@
 //! YouTube Music, through Pear Desktop (github.com/pear-devs/pear-desktop)
-//! and its "API Server" plugin on 127.0.0.1:26538. The other app is in ytmd.rs.
+//! and its "API Server" plugin on 127.0.0.1:26538. The other apps are in ytmd.rs
+//! and aeri.rs; LiMusic is read through the media controls (players.rs).
 //!
 //! `Translator` turns the plugin's messages into the ones the Spicetify
 //! bridge sends, so the engine does not know the difference. It is pure
@@ -46,24 +47,38 @@ const ANSWER: Duration = Duration::from_secs(180);
 
 #[path = "ytmd.rs"]
 pub mod ytmd;
+#[path = "aeri.rs"]
+pub mod aeri;
 
 /// The apps that can play YouTube Music for us.
 #[derive(Clone, Copy, PartialEq)]
 pub enum App {
     Pear = 0,
     Ytmd = 1,
+    Aeri = 2,
+}
+
+impl App {
+    const ALL: [App; 3] = [App::Pear, App::Ytmd, App::Aeri];
+    fn name(self) -> &'static str {
+        match self {
+            App::Pear => "pear",
+            App::Ytmd => "ytmdesktop",
+            App::Aeri => "aeri",
+        }
+    }
 }
 
 /// Publishes extras.ytmusic {status, app, code}: how the connection to each
 /// app stands, and shows the one that got furthest.
 pub struct Board {
     engine: Arc<Engine>,
-    seen: std::sync::Mutex<[(&'static str, String); 2]>,
+    seen: std::sync::Mutex<[(&'static str, String); 3]>,
 }
 
 impl Board {
     pub fn new(engine: Arc<Engine>) -> Arc<Self> {
-        Arc::new(Board { engine, seen: std::sync::Mutex::new([("off", String::new()), ("off", String::new())]) })
+        Arc::new(Board { engine, seen: std::sync::Mutex::new(std::array::from_fn(|_| ("off", String::new()))) })
     }
 
     pub fn set(&self, app: App, status: &'static str, code: &str) {
@@ -72,15 +87,15 @@ impl Board {
         if g[app as usize] == new && self.engine.snapshot().extras.contains_key("ytmusic") {
             return;
         }
-        let name = |a: App| if a == App::Pear { "pear" } else { "ytmdesktop" };
         if status != "off" && g[app as usize].0 != status {
-            crate::log(&format!("YouTube Music ({}): {status}", name(app)));
+            crate::log(&format!("YouTube Music ({}): {status}", app.name()));
         }
         g[app as usize] = new;
         let rank = |s: &str| ["off", "searching", "locked", "denied", "waiting", "connected"].iter().position(|x| *x == s);
-        let best = if rank(g[1].0) > rank(g[0].0) { App::Ytmd } else { App::Pear };
+        // The first app wins a tie.
+        let best = App::ALL.into_iter().fold(App::Pear, |b, a| if rank(g[a as usize].0) > rank(g[b as usize].0) { a } else { b });
         let (status, code) = &g[best as usize];
-        let app = if matches!(*status, "off" | "searching") { "" } else { name(best) };
+        let app = if matches!(*status, "off" | "searching") { "" } else { best.name() };
         self.engine.set_extra("ytmusic", json!({"status": status, "app": app, "code": code}));
     }
 }
@@ -146,6 +161,10 @@ pub struct Translator {
     shuffle: bool,
     repeat: u8,
     pub liked: bool,
+    /// Where in second N the song can be when "N" is reported (ms after N).
+    lag: (f64, f64),
+    /// The guess inside that window when nothing better is known.
+    guess: f64,
 }
 
 impl Translator {
@@ -164,7 +183,18 @@ impl Translator {
             shuffle: false,
             repeat: 0,
             liked: false,
+            lag: LAG,
+            guess: (LAG.0 + LAG.1) / 2.0,
         }
+    }
+
+    /// For an app whose whole seconds are late by `lag` (ms), not Pear's.
+    pub fn with_lag(now: Instant, lag: (f64, f64), guess: f64) -> Self {
+        Translator { lag, guess, ..Translator::new(now) }
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.playing
     }
 
     fn running(&self) -> bool {
@@ -184,13 +214,13 @@ impl Translator {
     fn correct(&mut self, secs: f64, now: Instant) {
         let ms = secs * 1000.0;
         let est = self.position(now);
-        let lag = if self.exact { LAG_EXACT } else { LAG };
+        let lag = if self.exact { LAG_EXACT } else { self.lag };
         let p = if self.precise || secs.fract() > 0.001 {
             self.exact = true;
             ms
-        } else if (est - (ms + (LAG.0 + LAG.1) / 2.0)).abs() > JUMP_MS {
+        } else if (est - (ms + self.guess)).abs() > JUMP_MS {
             self.exact = false;
-            ms + (LAG.0 + LAG.1) / 2.0
+            ms + self.guess
         } else {
             est.clamp(ms + lag.0, ms + lag.1)
         };
@@ -300,7 +330,7 @@ impl Translator {
                     if self.precise || s.fract() > 0.001 {
                         return ms;
                     }
-                    if (ms - 50.0..ms + JUMP_MS + 50.0).contains(&est) { est } else { ms + 500.0 }
+                    if (ms - 50.0..ms + JUMP_MS + 50.0).contains(&est) { est } else { ms + self.guess }
                 });
                 self.anchor = (p, now);
                 self.playing = playing;

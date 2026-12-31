@@ -6,7 +6,7 @@ import { FONTS, applyFont } from "./status_font";
 import { call, onSnapshot, player, position, seek, type Snapshot } from "../api";
 import { getPrefs, initTheme, onPrefs, refreshPrefs, setPrefs, type Prefs } from "./settings_theme";
 import { availableText, changelogText, checkFailedMessage, checkMessage, installLabel, shouldAutoShow, updateDescription, type CheckResult, type UpdateInfo } from "./settings_update";
-import { PLAYER_NAMES, guideStatus, guideSteps, type GuideState, type Player } from "./settings_guide";
+import { PLAYER_NAMES, guideStatus, guideSteps, isAeri, isLiMusic, ytConnectedApp, type GuideState, type Player } from "./settings_guide";
 import { type SettingsPage, arrow, settingsLayout } from "./settings_layout";
 import "./settings.css";
 
@@ -272,7 +272,13 @@ function pick(label: string, options: () => [value: string, name: string][], get
 // ── helpers over backend state ───────────────────────────────────
 const core = () => (snap?.extras?.core ?? {}) as Record<string, any>;
 /** The player being read over MPRIS (Linux, no Spicetify bridge), or "". */
-const mprisPlayer = () => String((snap?.extras?.mpris as Record<string, any> | null | undefined)?.player ?? "");
+const mprisAll = () => String((snap?.extras?.mpris as Record<string, any> | null | undefined)?.player ?? "");
+/** extras.mpris.name: the short name of the player read without Spicetify. */
+const mprisName = () => String((snap?.extras?.mpris as Record<string, any> | null | undefined)?.name ?? "");
+/** LiMusic or Aeri, read through the media controls: YouTube Music's, not Spotify's. */
+const ytReader = () => isLiMusic(mprisName()) || isAeri(mprisName());
+/** The other player read without Spicetify, for the Spotify card. */
+const mprisPlayer = () => (ytReader() ? "" : mprisAll());
 const isLinux = () => shell.platform === "linux";
 /** Spotify itself is connected (bridge_connected is true for YouTube Music too). */
 const spotifyLive = () => !!(snap?.extras?.spotify_bridge ?? snap?.bridge_connected);
@@ -1113,19 +1119,22 @@ function build(): HTMLElement {
   const YT_STATUS: Record<string, string> = {
     connected: "Connected", waiting: "Waiting for you", denied: "Not allowed", locked: "Waiting for you", searching: "Not found",
   };
-  const ytApp = () => (snap?.extras?.ytmusic?.app === "ytmdesktop" ? "YouTube Music Desktop App" : "Pear Desktop");
+  const ytApp = () => PLAYER_NAMES[String(snap?.extras?.ytmusic?.app || "pear") as Player] ?? "Pear Desktop";
   const YT_HINT: Record<string, () => string> = {
     connected: () => `Statusify is connected to ${ytApp()}. Whichever player started last is the one on your status.`,
     waiting: () => `${ytApp()} is asking whether Statusify may connect. Press Allow there.`,
     denied: () => `${ytApp()} didn't allow it. Turn this off and on again to be asked once more.`,
     locked: () => "YouTube Music Desktop App is open. Turn on Enable companion authorization there, under Settings → Integrations.",
-    searching: () => "Press Set up to see the steps for your app.",
+    searching: () => "Open LiMusic, Aeri, Pear Desktop or YouTube Music Desktop App and play a song. Press Set up to see the steps for your app.",
   };
-  const yt = () => String(snap?.extras?.ytmusic?.status || "off");
+  const ytRaw = () => String(snap?.extras?.ytmusic?.status || "off");
+  /** LiMusic and Aeri read through the media controls count as connected too. */
+  const yt = () => (ytRaw() !== "off" && ytRaw() !== "connected" && ytReader() ? "connected" : ytRaw());
+  const ytName = () => ytConnectedApp({ ytmusic: ytRaw(), app: String(snap?.extras?.ytmusic?.app || ""), reader: mprisName() });
   const ytmusic = card([
     {
       title: "Use YouTube Music",
-      desc: "Works with two free apps, Pear Desktop and YouTube Music Desktop App, not with the browser. Lyrics come from LRCLIB.",
+      desc: "Works with the free apps LiMusic, Aeri, Pear Desktop and YouTube Music Desktop App, not with the browser. Lyrics come from LRCLIB.",
       ctl: prefSwitch("ytmusic"),
     },
     {
@@ -1135,8 +1144,11 @@ function build(): HTMLElement {
     },
     {
       title: "Connection",
-      desc: () => YT_HINT[yt()]?.() ?? "Turn it on above to connect.",
-      ctl: value(() => YT_STATUS[yt()] ?? "Off", 120, () => yt() === "connected"),
+      desc: () =>
+        yt() === "connected" && ytReader() && ytRaw() !== "connected"
+          ? `Statusify is reading ${ytName()} through the system's media controls. Pause and skip work from here; likes and the volume stay in ${ytName()}.`
+          : YT_HINT[yt()]?.() ?? "Turn it on above to connect.",
+      ctl: value(() => (yt() === "connected" && ytName() ? ytName() : YT_STATUS[yt()] ?? "Off"), 120, () => yt() === "connected"),
     },
   ]);
 
@@ -1206,7 +1218,7 @@ function build(): HTMLElement {
   const statusOff = () => (shell.app_id_set === false ? "Not set up" : shell.rpc_disabled ? "Off" : "");
   const miniOpen = () => !!windowsState().mini;
   const riffText = () => ({ connected: "Connected", searching: "Not found" })[riffState()] ?? "Off";
-  const live = () => spotifyLive() || !!mprisPlayer() || yt() === "connected" || riffState() === "connected";
+  const live = () => spotifyLive() || !!mprisAll() || yt() === "connected" || riffState() === "connected";
   const L = lyricRows, A = lookRows, W = windowRows, D = discordRows, T = layoutRows;
   const pages: SettingsPage[] = [
     {
@@ -1252,7 +1264,7 @@ function build(): HTMLElement {
       status: () => ({ text: live() ? "Connected" : "Not connected", bad: !live() }),
       body: [
         fold("Spotify", "The desktop app, or Spotifast", spotify, () => (spotifyLive() ? "Connected" : mprisPlayer() || "Not connected")),
-        fold("YouTube Music", "Through a free desktop app", ytmusic, () => YT_STATUS[yt()] ?? "Off"),
+        fold("YouTube Music", "LiMusic, Aeri or another free desktop app", ytmusic, () => (yt() === "connected" && ytName() ? ytName() : YT_STATUS[yt()] ?? "Off")),
         fold("Riff", "YouTube Music, SoundCloud and your own files", riff, riffText),
       ],
     },
@@ -1402,12 +1414,14 @@ function playerDialog() {
   ], "You can use more than one. The others are in Settings whenever you want them.", "Later");
 }
 
-/** YouTube Music has no app of its own: which of the two that work. */
+/** YouTube Music has no app of its own: which of the ones that work. */
 function ytAppDialog() {
   pickDialog("Which YouTube Music app?", [
-    ["Pear Desktop", "Easiest to set up. Pick this if you have neither", () => guideDialog("pear")],
-    ["YouTube Music Desktop App", "Also called ytmdesktop", () => guideDialog("ytmdesktop")],
-  ], "Both are free and made by the community. YouTube Music in a browser doesn't work.", "Cancel");
+    ["LiMusic", "Light and ad-free. Nothing to turn on: just open it", () => guideDialog("limusic")],
+    ["Aeri", "Light and native. Works as it is; Stream Deck adds likes and volume", () => guideDialog("aeri")],
+    ["Pear Desktop", "Needs its API Server plugin", () => guideDialog("pear")],
+    ["YouTube Music Desktop App", "Also called ytmdesktop. Needs its Companion server", () => guideDialog("ytmdesktop")],
+  ], "All are free and made by the community. YouTube Music in a browser doesn't work.", "Cancel");
 }
 
 /** The steps for one player, ticked off live as they get done. */
@@ -1506,7 +1520,7 @@ function guideDialog(player: Player) {
     status.textContent = guideStatus(player, s, started);
     status.classList.toggle("on", next < 0);
     closeBtn.textContent = next < 0 ? "Done" : "Close";
-    actionBtn.hidden = player === "spotify" ? next < 0 : !(s.app === player && s.ytmusic === "denied");
+    actionBtn.hidden = player === "spotify" ? next < 0 : player === "limusic" || player === "aeri" || !(s.app === player && s.ytmusic === "denied");
   };
   syncs.push(run);
   run();

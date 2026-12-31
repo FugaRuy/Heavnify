@@ -3825,6 +3825,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "dotenvy",
+ "flate2",
  "futures-util",
  "gtk",
  "gtk-layer-shell",

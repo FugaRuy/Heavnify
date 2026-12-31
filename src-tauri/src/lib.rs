@@ -14,6 +14,7 @@ mod features;
 mod font;
 mod lrclib;
 mod lyrics;
+mod lyric_sources;
 mod panic_log;
 mod presence;
 mod shell_hotkeys;

@@ -103,6 +103,9 @@ pub struct Engine {
     pub lrclib_early: Duration,
     /// LRCLIB retry backoff step (3 s, 6 s); shortened in tests.
     pub lrclib_backoff: Duration,
+    /// Every lyric source (lyric_sources), not LRCLIB alone. Off in tests that
+    /// talk to a fake LRCLIB.
+    pub all_lyric_sources: AtomicBool,
     on_change: Box<dyn Fn(&Snapshot) + Send + Sync>,
     events: broadcast::Sender<Event>,
     /// statusify.cfg, once the core feature hands it over (Engine::set_config).
@@ -161,6 +164,7 @@ impl Engine {
             lrclib_enabled: AtomicBool::new(true),
             lrclib_early: LRCLIB_EARLY,
             lrclib_backoff: Duration::from_secs(3),
+            all_lyric_sources: AtomicBool::new(!cfg!(test)),
             on_change: Box::new(on_change),
             events: broadcast::channel(256).0,
             config: OnceLock::new(),
@@ -666,15 +670,51 @@ impl Engine {
         if !self.lrclib_enabled.load(Ordering::Relaxed) || uri.is_empty() {
             return;
         }
-        let (artist, title, dur) = {
+        let (artist, artists, title, album, dur) = {
             let mut g = self.inner.lock().unwrap();
             if !g.lrclib_tried.insert(uri.clone()) {
                 return;
             }
             let Some(t) = &g.snap.track else { return };
-            (t.artist.clone(), t.title.clone(), g.snap.duration_ms)
+            (t.artist.clone(), t.artists.clone(), t.title.clone(), t.album.clone(), g.snap.duration_ms)
         };
         let me = self.clone();
+        if self.all_lyric_sources.load(Ordering::Relaxed) {
+            let q = crate::lyric_sources::Query {
+                title: title.clone(),
+                artist: if artists.trim().is_empty() { artist.clone() } else { artists },
+                album,
+                duration_ms: dur,
+                video_id: uri.strip_prefix(crate::ytmusic::URI).map(str::to_string),
+            };
+            let plan = crate::lyric_sources::order(self.config().map(|c| c.as_ref()));
+            let ctx = Arc::new(crate::lyric_sources::online::Ctx {
+                http: me.sources_http(),
+                ua: format!("Heavnify/{} (https://github.com/FugaRuy/Heavnify)", crate::engine::maint::APP_VERSION),
+                client_id: self.install_id(),
+                lrclib_url: self.lrclib_url.clone(),
+                lrclib_backoff: self.lrclib_backoff,
+            });
+            tokio::spawn(async move {
+                let apps = crate::lyric_sources::Apps::find();
+                match crate::lyric_sources::find(ctx, plan, apps, q).await {
+                    crate::lyric_sources::Outcome::Found(l) => {
+                        if me.still_waiting(&uri) {
+                            let mut g = me.inner.lock().unwrap();
+                            me.apply(&mut g, l);
+                            drop(g);
+                            me.changed();
+                        }
+                    }
+                    crate::lyric_sources::Outcome::NotFound => crate::log(&format!("Lyrics: no source has {artist} — {title}")),
+                    crate::lyric_sources::Outcome::Failed(e) => {
+                        crate::log(&format!("Lyrics lookup failed: {e}"));
+                        me.inner.lock().unwrap().lrclib_tried.remove(&uri);
+                    }
+                }
+            });
+            return;
+        }
         tokio::spawn(async move {
             match lrclib::fetch_with_backoff(&me.http, &me.lrclib_url, &artist, &title, dur, me.lrclib_backoff).await {
                 Ok(l) => {
@@ -692,6 +732,26 @@ impl Engine {
                 }
             }
         });
+    }
+
+    /// One client for every lyric source, made once.
+    fn sources_http(&self) -> reqwest::Client {
+        static C: OnceLock<reqwest::Client> = OnceLock::new();
+        C.get_or_init(crate::lyric_sources::online::client).clone()
+    }
+
+    /// A stable id for this install (some lyric services ask for one), made the first time.
+    fn install_id(&self) -> String {
+        let Some(c) = self.config() else { return "heavnify".into() };
+        if let Some(id) = c.get("lyric_sources", "client_id").filter(|v| !v.trim().is_empty()) {
+            return id;
+        }
+        use sha1::{Digest, Sha1};
+        let seed = format!("{:?}{}{:?}", std::time::SystemTime::now(), std::process::id(), std::thread::current().id());
+        let id: String = Sha1::digest(seed.as_bytes())[..12].iter().map(|b| format!("{b:02x}")).collect();
+        let id = format!("heavnify-{id}");
+        c.set("lyric_sources", "client_id", &id);
+        id
     }
 
     pub fn recent_plays(&self, n: i64) -> Vec<crate::db::Play> {

@@ -512,7 +512,18 @@ function build(): HTMLElement {
         btn("Reset", needTrack(() => call("core", "set_track_offset", { ms: null })), "ghost"),
       ),
     },
-    lrclib: { title: "Search LRCLIB as a fallback", desc: "Used when Spotify has no lyrics for a song, and for all YouTube Music lyrics.", ctl: prefSwitch("lrclib_fallback") },
+    lrclib: {
+      title: "Look up lyrics online",
+      desc: "When the player has none of its own: everything but Spotify with Spicetify. LiMusic and Aeri's lyrics come first, then lyrics timed to the singer, plain text last.",
+      find: "lrclib netease musixmatch lyrics sources fallback",
+      ctl: prefSwitch("lrclib_fallback"),
+    },
+    sources: {
+      title: "Lyrics sources",
+      desc: "Switch sources on or off and choose which is asked first.",
+      find: "lyrics sources order netease qq kugou musixmatch genius limusic aeri",
+      ctl: btn("Choose…", () => void sourcesDialog()),
+    },
     overlay: {
       title: "Desktop overlay",
       desc: () => "Shows the current line over other windows and borderless games. Clicks pass through it." + (overlayHotkey() ? ` Toggle with ${overlayHotkey()}.` : ""),
@@ -1249,7 +1260,7 @@ function build(): HTMLElement {
         heading("This song"), card([L.offset]),
         heading("Text"), card([A.size, A.font]),
         heading("Translation"), card([L.subline, L.translateTo]),
-        heading("Source"), card([L.lrclib]),
+        heading("Source"), card([L.lrclib, L.sources]),
       ],
     },
     {
@@ -1422,6 +1433,79 @@ function ytAppDialog() {
     ["Pear Desktop", "Needs its API Server plugin", () => guideDialog("pear")],
     ["YouTube Music Desktop App", "Also called ytmdesktop. Needs its Companion server", () => guideDialog("ytmdesktop")],
   ], "All are free and made by the community. YouTube Music in a browser doesn't work.", "Cancel");
+}
+
+type LyricSource = { id: string; name: string; tier: "app" | "synced" | "plain"; about: string; on: boolean };
+
+/** Settings → Lyrics → Lyrics sources: on/off and the order they are asked in. */
+async function sourcesDialog() {
+  let rows: LyricSource[];
+  try {
+    rows = (await call("settings", "lyric_sources")) as LyricSource[];
+  } catch (e) {
+    dialog("Lyrics sources", [h("p", "set-dialog-text", String(e))], [{ text: "Close", kind: "ghost" }]);
+    return;
+  }
+  const TIER: Record<LyricSource["tier"], [string, string]> = {
+    app: ["On this PC", "The lyrics your player already found. Asked first, so the status shows what the player shows."],
+    synced: ["Timed to the singer", "Asked all at once. The first in this list that has timed lyrics wins."],
+    plain: ["Plain text", "Only when no source above has timed lyrics: the lines then move evenly through the song."],
+  };
+  const list = h("div", "set-sources");
+  const draw = () => {
+    list.replaceChildren();
+    for (const tier of ["app", "synced", "plain"] as const) {
+      const mine = rows.filter((r) => r.tier === tier);
+      list.append(h("b", "set-sources-tier", TIER[tier][0]), h("p", "set-dialog-text small", TIER[tier][1]));
+      mine.forEach((r, i) => {
+        const box = h("input", "") as HTMLInputElement;
+        box.type = "checkbox";
+        box.checked = r.on;
+        box.setAttribute("aria-label", r.name);
+        box.addEventListener("change", () => (r.on = box.checked));
+        const move = (d: number) => {
+          const other = mine[i + d];
+          if (!other) return;
+          const a = rows.indexOf(r), b = rows.indexOf(other);
+          [rows[a], rows[b]] = [rows[b], rows[a]];
+          draw();
+          list.querySelectorAll<HTMLButtonElement>(`[data-id="${r.id}"][data-d="${d}"]`)[0]?.focus();
+        };
+        const arrow = (label: string, d: number, title: string) => {
+          const b = h("button", "set-btn ghost set-sources-move", label);
+          b.title = title;
+          b.dataset.id = r.id;
+          b.dataset.d = String(d);
+          b.disabled = !mine[i + d];
+          b.addEventListener("click", () => move(d));
+          return b;
+        };
+        const label = h("label", "set-sources-name", box, h("span", "", h("b", "", r.name), h("small", "", r.about)));
+        list.append(h("div", "set-sources-row", label, arrow("↑", -1, "Ask earlier"), arrow("↓", 1, "Ask later")));
+      });
+    }
+  };
+  draw();
+  dialog("Lyrics sources", [list], [
+    {
+      text: "Default order",
+      kind: "ghost",
+      run: async () => {
+        rows = (await call("settings", "set_lyric_sources", { sources: [] })) as LyricSource[];
+        draw();
+        return false;
+      },
+    },
+    { text: "Cancel", kind: "ghost" },
+    {
+      text: "Save",
+      kind: "primary",
+      run: async () => {
+        await call("settings", "set_lyric_sources", { sources: rows.map((r) => ({ id: r.id, on: r.on })) });
+        return true;
+      },
+    },
+  ]);
 }
 
 /** The steps for one player, ticked off live as they get done. */

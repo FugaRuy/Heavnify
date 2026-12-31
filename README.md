@@ -39,6 +39,8 @@ Version 3 is a rewrite in Rust and [Tauri](https://tauri.app). It replaces the P
 
 **The YouTube Music setup** now offers LiMusic and Aeri first, each with its own guide, and no longer asks for Pear Desktop or YouTube Music Desktop App when you use one of them.
 
+**Lyrics for far more songs.** Statusify used to ask LRCLIB alone. Now it first takes the lyrics LiMusic or Aeri already found for the song, so your status shows the same lines as the player. Then it asks 16 services at once for lyrics timed to the singer: Limusic Lyrics, Unison, Better Lyrics, LyricsPlus, Lrc.Red, LRCLIB, YouTube Music, NetEase, QQ Music, KuGou, Musixmatch, Apple Music, BiniLyrics, Letras, LiriQo (which adds Kuwo, Migu and PetitLyrics) and Megalobiz. Plain text from Genius or lyrics.ovh only when none has timed lyrics. Switch sources on or off and change their order in **Settings → Lyrics → Lyrics sources**.
+
 **Updates come from this fork** (FugaRuy/Heavnify), so installing one keeps LiMusic and Aeri.
 
 Notes for v3.6.0 and earlier are on [Statusify's Releases page](https://github.com/KurepaBoss/Statusify/releases).

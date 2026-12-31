@@ -285,6 +285,22 @@ fn read(ctx: &Ctx, def: &Def) -> Value {
 }
 
 /// Every setting, typed with defaults applied (also what "settings-changed" carries).
+fn lyric_sources(ctx: &Ctx) -> Value {
+    use crate::lyric_sources::Tier;
+    let rows: Vec<Value> = crate::lyric_sources::order(Some(&ctx.config))
+        .into_iter()
+        .map(|(s, on)| {
+            let tier = match s.tier {
+                Tier::App => "app",
+                Tier::Synced => "synced",
+                Tier::Plain => "plain",
+            };
+            json!({"id": s.id, "name": s.name, "tier": tier, "about": s.about, "on": on})
+        })
+        .collect();
+    json!(rows)
+}
+
 pub fn all(ctx: &Ctx) -> Value {
     let mut m = Map::new();
     for def in DEFS {
@@ -435,6 +451,25 @@ impl Feature for Settings {
     fn call(&self, ctx: &Arc<Ctx>, action: &str, args: Value) -> Result<Value, String> {
         match action {
             "get_all" => Ok(all(ctx)),
+            // Settings → Lyrics → Lyrics sources: [{id, name, tier, about, on}] in the order they are asked.
+            "lyric_sources" => Ok(lyric_sources(ctx)),
+            "set_lyric_sources" => {
+                let rows = args.get("sources").and_then(|v| v.as_array()).ok_or("missing sources")?;
+                let mut order = vec![];
+                let mut off = vec![];
+                for r in rows {
+                    let id = r.get("id").and_then(|v| v.as_str()).unwrap_or("");
+                    let Some(src) = crate::lyric_sources::source(id) else { continue };
+                    order.push(src.id);
+                    if r.get("on").and_then(|v| v.as_bool()) == Some(false) {
+                        off.push(src.id);
+                    }
+                }
+                ctx.config.set("lyric_sources", "order", &order.join(","));
+                ctx.config.set("lyric_sources", "off", &off.join(","));
+                ctx.engine.config_changed();
+                Ok(lyric_sources(ctx))
+            }
             "set" => {
                 let key = args.get("key").and_then(|k| k.as_str()).ok_or("settings.set: missing key")?;
                 let def = def(key).ok_or_else(|| format!("settings: unknown setting {key}"))?;
